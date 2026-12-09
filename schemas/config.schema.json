@@ -37,10 +37,7 @@
           "additionalProperties": false
         }
       },
-      "required": [
-        "url",
-        "name"
-      ],
+      "required": ["url", "name"],
       "additionalProperties": false
     },
     "libraryUrl": {
@@ -72,10 +69,7 @@
             "minLength": 1
           },
           "load": {
-            "enum": [
-              "live",
-              "snapshot"
-            ]
+            "enum": ["live", "snapshot"]
           },
           "snapshotUrl": {
             "type": "string",
@@ -122,10 +116,7 @@
                   "minLength": 1
                 }
               },
-              "required": [
-                "field",
-                "type"
-              ],
+              "required": ["field", "type"],
               "additionalProperties": false
             }
           },
@@ -148,12 +139,13 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 6
+          },
+          "tabName": {
+            "type": "string",
+            "minLength": 1
           }
         },
-        "required": [
-          "id",
-          "type"
-        ],
+        "required": ["id", "type"],
         "additionalProperties": false
       }
     },
@@ -182,10 +174,7 @@
             "minLength": 1
           },
           "load": {
-            "enum": [
-              "live",
-              "snapshot"
-            ]
+            "enum": ["live", "snapshot"]
           },
           "snapshotUrl": {
             "type": "string",
@@ -232,10 +221,7 @@
                   "minLength": 1
                 }
               },
-              "required": [
-                "field",
-                "type"
-              ],
+              "required": ["field", "type"],
               "additionalProperties": false
             }
           },
@@ -258,12 +244,13 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 6
+          },
+          "tabName": {
+            "type": "string",
+            "minLength": 1
           }
         },
-        "required": [
-          "id",
-          "type"
-        ],
+        "required": ["id", "type"],
         "additionalProperties": false
       }
     },
@@ -354,7 +341,7 @@
         },
         "retries": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 0
         }
       },
       "required": [],
@@ -393,10 +380,7 @@
               }
             }
           },
-          "required": [
-            "op",
-            "sources"
-          ],
+          "required": ["op", "sources"],
           "additionalProperties": false
         },
         {
@@ -416,11 +400,7 @@
               }
             }
           },
-          "required": [
-            "op",
-            "base",
-            "enrich"
-          ],
+          "required": ["op", "base", "enrich"],
           "additionalProperties": false
         }
       ]

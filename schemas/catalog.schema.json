@@ -38,19 +38,11 @@
                 "type": "string"
               }
             },
-            "required": [
-              "html",
-              "text",
-              "source"
-            ],
+            "required": ["html", "text", "source"],
             "additionalProperties": false
           }
         },
-        "required": [
-          "path",
-          "metadata",
-          "provenance"
-        ],
+        "required": ["path", "metadata", "provenance"],
         "additionalProperties": false
       }
     },
@@ -59,13 +51,34 @@
       "items": {
         "type": "string"
       }
+    },
+    "$schema": {
+      "type": "string"
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "state"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": ["complete", "degraded", "failed"]
+          },
+          "retrievedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "load": {
+            "enum": ["live", "snapshot"]
+          }
+        },
+        "additionalProperties": false
+      }
     }
   },
-  "required": [
-    "version",
-    "builtAt",
-    "items",
-    "diagnostics"
-  ],
+  "required": ["version", "builtAt", "items", "diagnostics"],
   "additionalProperties": false
 }

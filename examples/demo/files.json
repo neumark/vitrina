@@ -1,1 +1,15 @@
-{"version":1,"basePath":"/","files":[{"path":"welcome.wav","metadata":{"title":"A small beginning","summary":"A short generated audio sample. Open it to try playback and detailed notes.","tags":["demo","audio"],"collection":"Getting started"}}]}
+{
+  "version": 1,
+  "basePath": "/",
+  "files": [
+    {
+      "path": "welcome.wav",
+      "metadata": {
+        "title": "A small beginning",
+        "summary": "A short generated audio sample. Open it to try playback and detailed notes.",
+        "tags": ["demo", "audio"],
+        "collection": "Getting started"
+      }
+    }
+  ]
+}

@@ -23,9 +23,7 @@
             "type": "object"
           }
         },
-        "required": [
-          "path"
-        ],
+        "required": ["path"],
         "additionalProperties": false
       }
     },
@@ -35,12 +33,11 @@
         "type": "string",
         "minLength": 1
       }
+    },
+    "$schema": {
+      "type": "string"
     }
   },
-  "required": [
-    "version",
-    "basePath",
-    "files"
-  ],
+  "required": ["version", "basePath", "files"],
   "additionalProperties": false
 }

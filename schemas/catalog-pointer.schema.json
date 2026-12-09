@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["version", "catalogUrl"],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "catalogUrl": {
+      "type": "string",
+      "minLength": 1
+    },
+    "$schema": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

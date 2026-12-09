@@ -7,10 +7,7 @@
       "const": 1
     },
     "kind": {
-      "enum": [
-        "directory",
-        "description"
-      ]
+      "enum": ["directory", "description"]
     },
     "sourceId": {
       "type": "string",
@@ -31,14 +28,79 @@
       "items": {
         "type": "string"
       }
+    },
+    "$schema": {
+      "type": "string"
     }
   },
-  "required": [
-    "version",
-    "kind",
-    "sourceId",
-    "retrievedAt",
-    "records"
-  ],
-  "additionalProperties": false
+  "required": ["version", "kind", "sourceId", "retrievedAt", "records"],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "directory"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "metadata": {
+                  "type": "object"
+                }
+              },
+              "required": ["path"],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "format": {
+                  "enum": ["html", "md", "mdx", "txt"]
+                },
+                "content": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": ["path", "format"],
+              "additionalProperties": false,
+              "anyOf": [
+                {
+                  "required": ["content"]
+                },
+                {
+                  "required": ["url"]
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
 }

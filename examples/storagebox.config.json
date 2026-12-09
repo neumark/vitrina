@@ -1,0 +1,43 @@
+{
+  "$schema": "schemas/config.schema.json",
+  "version": 1,
+  "site": {
+    "url": "https://YOUR-SUBACCOUNT.your-storagebox.de/vitrina/index.html",
+    "name": "My collection",
+    "colors": {
+      "background": "#f5f7fb",
+      "text": "#17202a",
+      "accent": "#2459b8"
+    }
+  },
+  "libraryUrl": "https://YOUR-SUBACCOUNT.your-storagebox.de/",
+  "directorySources": [
+    { "id": "storage", "type": "apache", "url": "../", "load": "live" },
+    {
+      "id": "sheet",
+      "type": "sheet",
+      "sheetId": "PUBLIC_SHEET_ID",
+      "tabId": "0",
+      "keyColumn": "filename",
+      "columns": {
+        "title": { "field": "title", "type": "string" },
+        "tags": { "field": "tags", "type": "list" }
+      }
+    }
+  ],
+  "inventory": { "op": "join", "base": "storage", "enrich": ["sheet"] },
+  "descriptionSources": [
+    {
+      "id": "notes",
+      "type": "sidecar",
+      "suffixes": [".md", ".html", ".mdx", ".txt"]
+    }
+  ],
+  "display": {
+    "title": "title",
+    "summary": "summary",
+    "tags": "tags",
+    "filters": ["tags"]
+  },
+  "exclude": ["/vitrina/"]
+}

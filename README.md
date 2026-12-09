@@ -1,0 +1,76 @@
+# Vitrina
+
+A configurable media library for Hetzner Storage Box. Contributors upload with SFTP or WebDAV; viewers browse, search and play files in a static app. Configure Apache listings, public Google Sheets, JSON subtree manifests or OKF indexes as inventories, then add descriptions from Google Docs, sidecars or JSON.
+
+## Try the demo
+
+Requires Node.js 22 or newer and npm.
+
+```sh
+npm install
+npm test
+npm run build
+python3 -m http.server 8000 --directory dist
+```
+
+Open `http://localhost:8000/`. The demo includes a generated one-second audio tone, with no private recordings or external media dependencies. Its config assumes port 8000.
+
+## Set up your library
+
+Give your coding agent [the setup runbook](docs/setup.md), [configuration reference](docs/configuration.md), and [organization guide](docs/organization.md). The accepted design is in [SPEC.md](SPEC.md); implementation work is tracked in [Dibber tickets](tickets/).
+
+Copy `examples/storagebox.config.json` to your own `config.json` and replace the example URLs and source IDs. Store the Storage Box credentials in a **gitignored `.env`**, using `.env.example` as the template. The file is parsed as data; never execute it or run `source .env`.
+
+```sh
+npm run vitrina -- check --config config.json
+npm run vitrina -- doctor --config config.json
+npm run build -- --config config.json
+```
+
+`check` validates config and the credential-file structure without making requests. `doctor` performs read-only source loading and reports errors and record counts. Neither command prints credentials. Source URLs in config must be reachable over HTTP(S); the local config file's directory does not change remote URL resolution. Relative source URLs resolve against `config.json` next to `site.url`.
+
+The `--config` build writes the installation config to `dist/config.json` and removes the demo-only files. A build without `--config` installs the demo. Keep your media separate from this build output. Follow the runbook to place the app where it cannot mask an Apache listing.
+
+## Choose membership explicitly
+
+```json
+{"op":"join","base":"storage","enrich":["sheet"]}
+```
+
+This keeps only files listed by `storage`, adding matching Sheet fields. Missing rows are fine; Sheet-only paths are ignored.
+
+```json
+{"op":"union","sources":["storage","sheet"]}
+```
+
+This includes paths from either source. A Sheet-only entry can be stale; Vitrina does not issue a HEAD request for every file. Detailed descriptions never create inventory entries.
+
+Later sources override explicitly supplied metadata fields; arrays replace and nullable nulls clear. The first available detailed description wins. Sidecars append their suffix: `lesson.mp4.md`, not `lesson.md`.
+
+## Snapshot a source or bake everything
+
+```sh
+npm run vitrina -- snapshot --config config.json --source sheet --out dist/data/sheet.json
+npm run vitrina -- bake --config config.json --out dist/data
+```
+
+A source snapshot is selected with `load: "snapshot"` and `snapshotUrl` on that source; the rest of the site can remain dynamic. `snapshot` always reads the original live source definition, so retain its URL or Sheet ID in config.
+
+A full bake writes `data/releases/<id>/catalog.json`, localized description images, and `data/current.json`. Set `catalogUrl: "data/current.json"` in the deployed config to use it. If needed, pass `--public-url https://YOUR-HOST/vitrina/data/` to the bake command. The default is `data/` next to `site.url`. Files are read at their existing media URLs; videos are never copied into the app build.
+
+A failed bake preserves the previous pointer. `--allow-degraded` permits missing enrichments/descriptions with diagnostics; inventory failures always stop publication. Upload immutable release directories first and the pointer last. The CLI writes local artifacts; deployment to your Storage Box remains an explicit SFTP/WebDAV operation.
+
+## Formats and checks
+
+Versioned schemas live in [schemas/](schemas/). An installation can replace the default metadata schema and map its own properties to UI title, summary, tags, filters and sorting. See [configuration](docs/configuration.md) for all adapters and formats.
+
+```sh
+npm test
+npm run build
+npm run check
+npm run test:browser
+```
+
+The browser check uses Playwright Chromium (`npx playwright install chromium` if needed). See [verification](docs/verification.md) for what was run in the development environment and what remains an installation smoke test.
+
+MIT licensed. The architecture and Google-source integration patterns derive from the owner's BJJ app; Vitrina contains no BJJ-specific config or recordings.

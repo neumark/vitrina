@@ -20,12 +20,7 @@
             "minLength": 1
           },
           "format": {
-            "enum": [
-              "html",
-              "md",
-              "mdx",
-              "txt"
-            ]
+            "enum": ["html", "md", "mdx", "txt"]
           },
           "content": {
             "type": "string"
@@ -35,30 +30,19 @@
             "minLength": 1
           }
         },
-        "required": [
-          "path",
-          "format"
-        ],
+        "required": ["path", "format"],
         "additionalProperties": false,
         "oneOf": [
           {
-            "required": [
-              "content"
-            ],
+            "required": ["content"],
             "not": {
-              "required": [
-                "url"
-              ]
+              "required": ["url"]
             }
           },
           {
-            "required": [
-              "url"
-            ],
+            "required": ["url"],
             "not": {
-              "required": [
-                "content"
-              ]
+              "required": ["content"]
             }
           }
         ]
@@ -70,12 +54,11 @@
         "type": "string",
         "minLength": 1
       }
+    },
+    "$schema": {
+      "type": "string"
     }
   },
-  "required": [
-    "version",
-    "basePath",
-    "descriptions"
-  ],
+  "required": ["version", "basePath", "descriptions"],
   "additionalProperties": false
 }
