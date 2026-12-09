@@ -12,8 +12,9 @@ const ajv = new Ajv({allErrors:true, strict:false}); addFormats(ajv);
 const validators = new Map();
 export function validate(schema, value, label='data') {
   schema = typeof schema === 'string' ? schemas[schema] : schema;
-  if (!validators.has(schema)) validators.set(schema, ajv.compile(schema));
-  const check=validators.get(schema);
+  const cacheKey=JSON.stringify(schema);
+  if (!validators.has(cacheKey)) {if(schema.$id)ajv.removeSchema(schema.$id); validators.set(cacheKey, ajv.compile(schema));}
+  const check=validators.get(cacheKey);
   if (!check(value)) throw new Error(`${label}: ${check.errors.map(e=>`${e.instancePath || '/'} ${e.message}`).join('; ')}`);
   return value;
 }
