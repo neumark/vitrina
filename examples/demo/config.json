@@ -1,0 +1,10 @@
+{
+  "$schema": "schemas/config.schema.json",
+  "version": 1,
+  "site": {"name": "Vitrina demo", "url": "http://localhost:8000/", "colors": {"background": "#f5f7fb", "text": "#17202a", "accent": "#2459b8"}},
+  "libraryUrl": "http://localhost:8000/",
+  "directorySources": [{"id": "files", "type": "json", "url": "files.json"}],
+  "inventory": "files",
+  "descriptionSources": [{"id": "notes", "type": "description-json", "url": "descriptions.json"}],
+  "display": {"title": "title", "summary": "summary", "tags": "tags", "filters": ["collection"]}
+}
