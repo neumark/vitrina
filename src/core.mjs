@@ -1,0 +1,61 @@
+// Canonical paths, schema validation and composition ([VIT-2](../tickets/VIT-2.md)).
+import Ajv from 'ajv/dist/2020.js';
+import addFormats from 'ajv-formats';
+import configSchema from '../schemas/config.schema.json' with { type: 'json' };
+import metadataSchema from '../schemas/metadata.schema.json' with { type: 'json' };
+import directorySchema from '../schemas/directory.schema.json' with { type: 'json' };
+import descriptionSchema from '../schemas/descriptions.schema.json' with { type: 'json' };
+import snapshotSchema from '../schemas/snapshot.schema.json' with { type: 'json' };
+import catalogSchema from '../schemas/catalog.schema.json' with { type: 'json' };
+export const schemas = {config:configSchema, metadata:metadataSchema, directory:directorySchema, descriptions:descriptionSchema, snapshot:snapshotSchema, catalog:catalogSchema};
+const ajv = new Ajv({allErrors:true, strict:false}); addFormats(ajv);
+const validators = new Map();
+export function validate(schema, value, label='data') {
+  schema = typeof schema === 'string' ? schemas[schema] : schema;
+  if (!validators.has(schema)) validators.set(schema, ajv.compile(schema));
+  const check=validators.get(schema);
+  if (!check(value)) throw new Error(`${label}: ${check.errors.map(e=>`${e.instancePath || '/'} ${e.message}`).join('; ')}`);
+  return value;
+}
+export function key(path, base='/') {
+  if (typeof path !== 'string' || !path || /[\\\u0000-\u001f]/u.test(path)) throw new Error('Invalid file path');
+  const full=path.startsWith('/') ? path : `${base.replace(/\/$/,'')}/${path}`;
+  const parts=full.slice(1).split('/');
+  if(parts.some(p=>!p || p==='.' || p==='..')) throw new Error(`Noncanonical path: ${path}`);
+  return '/'+parts.join('/');
+}
+export function directory(path) {return path==='/' ? '/' : key(path.replace(/\/$/,''))+'/';}
+export function within(path,base) {return path.startsWith(directory(base));}
+export function fileURL(path,library) {
+  path=key(path); const root=new URL(library); if(!root.pathname.endsWith('/'))throw new Error('libraryUrl must end with /');
+  return new URL(path.slice(1).split('/').map(encodeURIComponent).join('/'),root).href;
+}
+export function urlKey(input, base, library) {
+  // Check raw traversal before URL normalization can hide it.
+  const raw=String(input);
+  if (/%2f|%5c/i.test(raw) || /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(raw.split(/[?#]/)[0])) throw new Error('Unsafe URL path');
+  const url=new URL(raw,base), root=new URL(library);
+  if(url.username || url.password || url.origin!==root.origin || !url.pathname.startsWith(root.pathname))throw new Error('URL outside library');
+  const decoded=decodeURIComponent(url.pathname.slice(root.pathname.length));
+  return decoded ? key(decoded.replace(/\/$/,'')) : '/';
+}
+export function checkConfig(config) {
+  validate('config',config,'config');
+  const root=new URL(config.libraryUrl);if(!['http:','https:'].includes(root.protocol)||root.username||root.password||!root.pathname.endsWith('/'))throw new Error('Invalid libraryUrl');
+  const all=[...config.directorySources,...(config.descriptionSources||[])]; const ids=new Set();
+  for(const s of all){if(ids.has(s.id))throw new Error(`Duplicate source ${s.id}`);ids.add(s.id); if(s.load==='snapshot'&&!s.snapshotUrl)throw new Error(`Missing snapshotUrl for ${s.id}`);}
+  const dirs=new Set(config.directorySources.map(s=>s.id));
+  function visit(e){if(typeof e==='string'){if(!dirs.has(e))throw new Error(`Unknown inventory source ${e}`);}else if(e.op==='union'){if(!e.sources.length)throw new Error('Empty union');e.sources.forEach(visit);}else{visit(e.base);e.enrich.forEach(visit);}}
+  visit(config.inventory);
+  for(const color of Object.values(config.site.colors||{}))if(!/^#[\da-f]{6}$/i.test(color))throw new Error('Colors must be six-digit hex');
+  return config;
+}
+export function inventoryIds(expr) {return typeof expr==='string'?[expr]:expr.op==='union'?expr.sources.flatMap(inventoryIds):inventoryIds(expr.base);}
+export function compose(expr, results, schema=metadataSchema) {
+  const merge=(a,b)=>({path:a.path,metadata:{...a.metadata,...b.metadata},provenance:{...a.provenance,...b.provenance}});
+  function source(id){const r=results[id];if(!r||!r.complete)throw new Error(`Incomplete source ${id}`);const m=new Map();for(const raw of r.records){const p=key(raw.path);if(m.has(p))throw new Error(`Duplicate path ${p} in ${id}`);const metadata=raw.metadata||{};m.set(p,{path:p,metadata:{...metadata},provenance:Object.fromEntries(Object.keys(metadata).map(f=>[f,id]))});}return m;}
+  function walk(e){if(typeof e==='string')return source(e);if(e.op==='union'){const out=new Map();for(const part of e.sources)for(const [p,b]of walk(part))out.set(p,out.has(p)?merge(out.get(p),b):b);return out;}const out=walk(e.base);for(const id of e.enrich){if(!results[id]?.complete)continue;for(const [p,b]of source(id))if(out.has(p))out.set(p,merge(out.get(p),b));}return out;}
+  const items=[...walk(expr).values()].sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
+  for(const item of items)validate(schema,item.metadata,`metadata ${item.path}`);
+  return items;
+}

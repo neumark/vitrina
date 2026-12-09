@@ -1,0 +1,429 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vitrina.local/schemas/config.schema.json",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    },
+    "site": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "colors": {
+          "type": "object",
+          "properties": {
+            "background": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "accent": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "url",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "libraryUrl": {
+      "type": "string",
+      "format": "uri"
+    },
+    "directorySources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "enum": [
+              "apache",
+              "sheet",
+              "json",
+              "okf",
+              "docs",
+              "sidecar",
+              "description-json"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1
+          },
+          "load": {
+            "enum": [
+              "live",
+              "snapshot"
+            ]
+          },
+          "snapshotUrl": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sheetId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tabId": {
+            "type": "string"
+          },
+          "headerRow": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "keyColumn": {
+            "type": "string"
+          },
+          "relativeKeys": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "type": {
+                  "enum": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "date",
+                    "list",
+                    "json"
+                  ]
+                },
+                "separator": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "field",
+                "type"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "suffixes": {
+            "type": "array",
+            "items": {
+              "enum": [
+                ".md",
+                ".html",
+                ".mdx",
+                ".txt",
+                ".MD",
+                ".HTML",
+                ".MDX",
+                ".TXT"
+              ]
+            }
+          },
+          "headingLevel": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6
+          }
+        },
+        "required": [
+          "id",
+          "type"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "descriptionSources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "enum": [
+              "apache",
+              "sheet",
+              "json",
+              "okf",
+              "docs",
+              "sidecar",
+              "description-json"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1
+          },
+          "load": {
+            "enum": [
+              "live",
+              "snapshot"
+            ]
+          },
+          "snapshotUrl": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sheetId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tabId": {
+            "type": "string"
+          },
+          "headerRow": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "keyColumn": {
+            "type": "string"
+          },
+          "relativeKeys": {
+            "type": "boolean"
+          },
+          "columns": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "type": {
+                  "enum": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "date",
+                    "list",
+                    "json"
+                  ]
+                },
+                "separator": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "field",
+                "type"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "suffixes": {
+            "type": "array",
+            "items": {
+              "enum": [
+                ".md",
+                ".html",
+                ".mdx",
+                ".txt",
+                ".MD",
+                ".HTML",
+                ".MDX",
+                ".TXT"
+              ]
+            }
+          },
+          "headingLevel": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6
+          }
+        },
+        "required": [
+          "id",
+          "type"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "inventory": {
+      "$ref": "#/$defs/expression"
+    },
+    "metadataSchema": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "object"
+        }
+      ]
+    },
+    "display": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tags": {
+          "type": "string",
+          "minLength": 1
+        },
+        "filters": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "sort": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "exclude": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "extensions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "directories": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "records": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "retries": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "catalogUrl": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "version",
+    "site",
+    "libraryUrl",
+    "directorySources",
+    "inventory"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "expression": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "union"
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/expression"
+              }
+            }
+          },
+          "required": [
+            "op",
+            "sources"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "join"
+            },
+            "base": {
+              "$ref": "#/$defs/expression"
+            },
+            "enrich": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "required": [
+            "op",
+            "base",
+            "enrich"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}
