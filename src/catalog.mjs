@@ -4,7 +4,7 @@ import {context,loadDirectory,eligible} from './sources.mjs';
 import {attachDescriptions} from './descriptions.mjs';
 export async function loadCatalog(config,configURL,{fetcher,strict=false,onStatus=()=>{}}={}){
  checkConfig(config);const ctx=context(config,configURL,fetcher);
- if(config.catalogUrl)return validate('catalog',JSON.parse(await ctx.request(config.catalogUrl)));
+ if(config.catalogUrl){const pointer=JSON.parse(await ctx.request(config.catalogUrl));if(pointer.items)return validate('catalog',pointer);if(pointer.version!==1||typeof pointer.catalogUrl!=='string')throw new Error('Invalid catalog pointer');const base=ctx.url(config.catalogUrl),target=new URL(pointer.catalogUrl,base);if(target.origin!==new URL(base).origin||!target.pathname.startsWith(new URL('.',base).pathname))throw new Error('Catalog pointer escapes release directory');return validate('catalog',JSON.parse(await ctx.request(target.href)));}
  const metadataSchema=typeof config.metadataSchema==='string'?JSON.parse(await ctx.request(config.metadataSchema)):config.metadataSchema||schemas.metadata;
  const results=Object.create(null),diagnostics=[],required=new Set(inventoryIds(config.inventory));
  onStatus('Loading file lists…');
