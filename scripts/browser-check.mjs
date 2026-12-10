@@ -32,6 +32,11 @@ const server = createServer(async (req, res) => {
       const descriptions = JSON.parse(await readFile(path, 'utf8'));
       descriptions.descriptions[0].content += '\n\n<script>window.__vitrinaAttack = true</script><img src="x" onerror="window.__vitrinaAttack = true"><a href="javascript:alert(1)">Unsafe link</a>';
       res.end(JSON.stringify(descriptions));
+    } else if (pathname === '/files.json') {
+      const manifest = JSON.parse(await readFile(path, 'utf8'));
+      manifest.files.push({ path: 'family-events/reunion/portrait.jpg', metadata: { title: 'Family portrait' } });
+      manifest.files.push({ path: 'family-events/reunion/program.pdf', metadata: {} });
+      res.end(JSON.stringify(manifest));
     } else if (pathname === "/config.json") {
       const c = JSON.parse(await readFile(path, "utf8"));
       c.libraryUrl = '/';
@@ -55,8 +60,32 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(origin);
-  await page.locator("article").waitFor();
-  assert.equal(await page.locator("article").count(), 1);
+  await page.locator('.card').waitFor();
+  assert.equal(await page.locator(".card").count(), 1);
+  await page.getByRole('link', { name: 'family-events' }).click();
+  await page.getByRole('link', { name: /All files under this folder/ }).click();
+  await page.locator('.card').first().waitFor();
+  assert.equal(await page.locator('.card').count(), 2);
+  await page.getByRole('searchbox').fill('portrait');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.waitForURL(/#\/browse\?.*q=portrait/);
+  await page.waitForFunction(() => document.querySelectorAll('.card').length === 1);
+  assert.equal(await page.locator('.card').count(), 1);
+  await page.getByRole('link', { name: 'Search all files' }).click();
+  await page.waitForURL(/#\/\?q=portrait/);
+  await page.waitForFunction(() => document.querySelectorAll('.folder-card').length === 0);
+  assert.equal(await page.locator('.folder-card').count(), 0);
+  await page.getByRole('link', { name: 'Clear' }).click();
+  await page.getByRole('link', { name: 'family-events' }).click();
+  await page.getByRole('link', { name: 'reunion' }).click();
+  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Library' }).waitFor();
+  await page.locator('.card').first().waitFor();
+  assert.equal(await page.locator('.card').count(), 2);
+  await page.getByRole('link', { name: 'Family portrait' }).click();
+  assert.match(page.url(), /\/file\?path=/);
+  await page.waitForFunction(() => document.activeElement?.id === 'content');
+  await page.getByRole('link', { name: 'All files' }).click();
+  await page.locator('.folder-card').waitFor();
   await page.getByRole('searchbox').fill('small');
   await page.locator('.suggestions a').waitFor();
   assert.match(await page.locator('.suggestions a').first().innerText(), /A small beginning/);
@@ -79,8 +108,8 @@ try {
   await page.getByRole('button', { name: 'Refresh collection' }).click();
   await page.getByText('Showing the previous complete catalog.', { exact: false }).waitFor();
   await page.getByRole('link', { name: 'All files' }).click();
-  await page.locator('article').waitFor();
-  assert.equal(await page.locator('article').count(), 1);
+  await page.locator('.card').waitFor();
+  assert.equal(await page.locator('.card').count(), 1);
   await page.unroute('**/files.json');
   await page.goto(origin.replace('127.0.0.1', 'localhost'));
   await page.getByRole('link', { name: 'A small beginning', exact: true }).click();
@@ -120,7 +149,7 @@ try {
   await page.keyboard.press('d');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 320, height: 844 });
   assert.equal(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

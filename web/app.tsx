@@ -1,14 +1,16 @@
-// React browser lifecycle and accessible views ([VIT-12](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-12.md), [VIT-13](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-13.md), [VIT-17](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-17.md)).
-import React, { useEffect, useRef, useState } from 'react';
+// React browser lifecycle and accessible views ([VIT-12](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-12.md), [VIT-13](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-13.md), [VIT-17](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-17.md), [VIT-18](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-18.md)).
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { loadCatalog } from '../src/catalog.mjs';
 import { resolveRuntimeConfig, fileURL } from '../src/core.mjs';
 import { sanitize } from '../src/descriptions.mjs';
 import { buildSuggestions, validateSuggestions, suggest } from '../src/suggestions.mjs';
+import { buildFolders, folderHref, breadcrumbs } from '../src/browse.mjs';
 import { PAGE_SIZE, filterItems, itemHref, route, text, title } from '../src/ui-model.ts';
 import type { Catalog, Config, Item, SuggestionIndex } from '../src/ui-model.ts';
 
 const configURL = new URL(new URLSearchParams(location.search).get('config') || 'config.json', location.href).href;
+type Folder = { path: string; name: string; count: number; direct: Item[]; children: Set<string> };
 type ThemeChoice = 'light' | 'dark' | 'system';
 function savedTheme(): ThemeChoice {
   try {
@@ -23,38 +25,63 @@ function onAccent(hex: string): string {
   return (luminance + 0.05) / 0.05 >= 4.5 ? '#000000' : '#ffffff';
 }
 
-function CatalogView({ catalog, config, params, suggestions }: { catalog: Catalog; config: Config; params: URLSearchParams; suggestions: SuggestionIndex | null }) {
+function BreadcrumbNav({ path, isFile = false }: { path: string; isFile?: boolean }) {
+  const parts = breadcrumbs(path, isFile);
+  return <nav className="breadcrumbs" aria-label="Breadcrumb"><ol>{parts.map((part, index) => <li key={index}>{index === parts.length - 1
+    ? <span aria-current="page">{part.name}</span>
+    : <a href={part.path === '/' ? '#/' : folderHref(part.path)}>{part.name}</a>}</li>)}</ol></nav>;
+}
+
+function FolderCards({ paths, folders }: { paths: Set<string>; folders: Map<string, Folder> }) {
+  return <div className="folder-grid">{[...paths].sort((a, b) => a.localeCompare(b)).map(path => {
+    const folder = folders.get(path)!;
+    return <article className="folder-card" key={path}><h2><a href={folderHref(path)}>{folder.name}</a></h2><p>{folder.count} {folder.count === 1 ? 'file' : 'files'}</p></article>;
+  })}</div>;
+}
+
+function CatalogView({ catalog, config, params, suggestions, folders, folder, home }: {
+  catalog: Catalog; config: Config; params: URLSearchParams; suggestions: SuggestionIndex | null;
+  folders: Map<string, Folder>; folder?: Folder; home: boolean;
+}) {
   const [query, setQuery] = useState(params.get('q') || '');
-  const results = filterItems(catalog.items, params, config);
+  const scoped = folder
+    ? params.get('all') === '1' ? catalog.items.filter(item => item.path.startsWith(folder.path)) : folder.direct
+    : home ? folders.get('/')!.direct : catalog.items;
+  const results = filterItems(scoped, params, config);
   const pages = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
   const page = Math.min(pages, Math.max(1, Number.parseInt(params.get('page') || '', 10) || 1));
-  const fields = config.display?.filters || [];
+  const fields = home ? [] : config.display?.filters || [];
   function pageLink(n: number) {
     const p = new URLSearchParams(params);
     p.set('page', String(n));
-    return '#/?' + p;
+    return (folder ? '#/browse?' : '#/?') + p;
   }
   return <>
-    <header className="page-heading"><p className="eyebrow">MEDIA LIBRARY</p><h1>Your collection, in view.</h1><p>{catalog.items.length} files · Browse, search and share.</p></header>
+    {folder && <BreadcrumbNav path={folder.path} />}
+    <header className="page-heading"><p className="eyebrow">MEDIA LIBRARY</p><h1>{home ? 'Explore your library' : folder ? folder.name : 'Your collection, in view.'}</h1><p>{catalog.items.length} files · Browse, search and share.</p></header>
+    {home && <><p>Browse a collection, or search every file.</p><a href="#/?all=1">All files</a><FolderCards paths={folders.get('/')!.children} folders={folders} /></>}
+    {folder && <><FolderCards paths={folder.children} folders={folders} />{params.get('all') !== '1' && folder.count > folder.direct.length && <p><a href={folderHref(folder.path) + '&all=1'}>All files under this folder ({folder.count})</a></p>}</>}
     <form id="filters" className="filters" key={params.toString()} onSubmit={event => {
       event.preventDefault();
-      const query = new URLSearchParams();
-      for (const [name, value] of new FormData(event.currentTarget)) query.set(name, String(value));
-      location.hash = '/?' + query;
+      const request = new URLSearchParams();
+      for (const [name, value] of new FormData(event.currentTarget)) request.set(name, String(value));
+      if (folder) { request.set('path', folder.path); request.set('all', '1'); }
+      location.hash = (folder ? '/browse?' : '/?') + request;
     }}>
       <div className="search-field"><label className="search">Search the collection<input type="search" name="q" value={query} onChange={event => setQuery(event.target.value)} placeholder="Titles, paths, tags and notes" /></label>
-        {suggestions && query.trim() && <ul aria-label="Suggestions" className="suggestions">{suggest(suggestions, query).map(entry => <li key={entry.path}><a href={itemHref(entry.path)}>{entry.label}<span className="path"> {entry.path}</span></a></li>)}</ul>}
+        {suggestions && query.trim() && <ul aria-label="Suggestions" className="suggestions">{suggest(suggestions, query, folder ? 20 : 8).filter(entry => !folder || entry.path.startsWith(folder.path)).slice(0, 8).map(entry => <li key={entry.path}><a href={itemHref(entry.path)}>{entry.label}<span className="path"> {entry.path}</span></a></li>)}</ul>}
       </div>
       {fields.map(field => {
-        const values = [...new Set(catalog.items.flatMap(item => {
+        const values = [...new Set(scoped.flatMap(item => {
           const value = item.metadata[field];
           return Array.isArray(value) ? value.map(text) : value == null ? [] : [text(value)];
         }))].sort();
         return <label key={field}>{field}<select name={'f:' + field} defaultValue={params.get('f:' + field) || ''}><option value="">All</option>{values.map(value => <option key={value} value={value}>{value}</option>)}</select></label>;
       })}
-      <button type="submit">Search</button><a href="#/">Clear</a>
+      <button type="submit">Search</button><a href={folder ? folderHref(folder.path) : '#/'}>Clear</a>
     </form>
-    <p className="result-count">{results.length} matching {results.length === 1 ? 'file' : 'files'}</p>
+    {folder && <p className="scope">Folder scope: {folder.path} · <a href={'#/?q=' + encodeURIComponent(query)}>Search all files</a></p>}
+    <p className="result-count">{home ? `${results.length} files at the library root` : `${results.length} matching ${results.length === 1 ? 'file' : 'files'}`}</p>
     <div className="grid">{results.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(item => {
       const summary = text(item.metadata[config.display?.summary || 'summary']);
       const tags = item.metadata[config.display?.tags || 'tags'];
@@ -65,7 +92,7 @@ function CatalogView({ catalog, config, params, suggestions }: { catalog: Catalo
         {summary && <p>{summary}</p>}
         {Array.isArray(tags) && <div className="tags">{tags.map((tag, index) => <span key={index}>{text(tag)}</span>)}</div>}
       </article>;
-    })}{!results.length && <p className="empty">No files match. Try another search or clear the filters.</p>}</div>
+    })}{!results.length && <p className="empty">{home ? 'Choose a collection to browse.' : folder && !query ? 'Open a child folder or show all files under this folder.' : 'No files match. Try another search or clear the filters.'}</p>}</div>
     <nav className="pagination" aria-label="Results pages">{page > 1 && <a href={pageLink(page - 1)}>Previous</a>}<span>Page {page} of {pages}</span>{page < pages && <a href={pageLink(page + 1)}>Next</a>}</nav>
   </>;
 }
@@ -79,6 +106,7 @@ function ItemView({ item, config, onStatus }: { item: Item | undefined; config: 
   const metadata = Object.entries(item.metadata);
   return <>
     <a className="back" href="#/">All files</a>
+    <BreadcrumbNav path={item.path} isFile />
     <header className="page-heading"><p className="eyebrow">{extension.toUpperCase()}</p><h1>{title(item, config)}</h1><p className="path">{item.path}</p></header>
     <div className="media">
       {['mp4', 'webm', 'mov'].includes(extension) && <video controls preload="metadata" src={url} onError={() => setMediaError(true)}>Your browser cannot play this video.</video>}
@@ -169,6 +197,10 @@ function App() {
     return () => media.removeEventListener('change', apply);
   }, [theme, config]);
   const { pathname, params } = route(hash);
+  const folders = useMemo(() => buildFolders(catalog?.items || []) as Map<string, Folder>, [catalog]);
+  const folder = pathname === '/browse' ? folders.get(params.get('path') || '/') : undefined;
+  const home = pathname === '/' && !params.has('q') && !params.has('all') && ![...params.keys()].some(key => key.startsWith('f:'));
+  useEffect(() => { if (hash) document.getElementById('content')?.focus(); }, [hash]);
   return <>
     <a className="skip" href="#content">Skip to content</a>
     <div className="shell">
@@ -182,7 +214,8 @@ function App() {
       <main id="content" tabIndex={-1}>{catalog && config
         ? pathname === '/file'
           ? <ItemView key={params.get('path') || ''} item={catalog.items.find(item => item.path === params.get('path'))} config={config} onStatus={setStatus} />
-          : <CatalogView key={params.toString()} catalog={catalog} config={config} params={params} suggestions={suggestions} />
+          : pathname === '/browse' && !folder ? <><h1>Folder not found</h1><a href="#/">Browse collection</a></>
+          : <CatalogView key={hash} catalog={catalog} config={config} params={params} suggestions={suggestions} folders={folders} folder={folder} home={home} />
         : status.startsWith('Could not') ? 'The catalog could not be loaded. Check the configuration and access permissions, then retry.' : <p>Loading collection…</p>}</main>
       <footer><p id="status" role="status" aria-live="polite">{status}</p><span>Vitrina · Files you own. Stories you share.</span></footer>
     </div>

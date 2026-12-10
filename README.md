@@ -66,6 +66,8 @@ The `--config` build writes the installation config to `dist/config.json` and re
 
 The React app supports system, light and dark themes with a saved preference. Legacy `site.colors` (`background`, `text`, `accent`) customizes light mode; use `site.colors.light` and `site.colors.dark` objects for separate validated palettes. Background/text and accent contrast must remain readable. The branded favicon awaits the original dark-logo source asset.
 
+The home page shows literal collection folders derived from the complete catalog, with child-folder counts and breadcrumbs. “All files” and global search stay flat and include metadata-free items. Folder-scoped search is labeled, shareable and offers a “Search all files” escape; no Storage Box folders are created or renamed by browsing.
+
 ## Choose membership explicitly
 
 ```json
