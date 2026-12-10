@@ -3,13 +3,14 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile, readdir, lstat, realpath, mkdir, rm } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { checkConfig, key, urlKey, validate } from './core.mjs';
+import { key, urlKey, validate } from './core.mjs';
 import { eligible, parseHTML } from './sources.mjs';
 import { loadCatalog } from './catalog.mjs';
 import { buildFolders } from './browse.mjs';
 import { buildSuggestions, catalogFingerprint } from './suggestions.mjs';
 import { buildFulltext } from './fulltext.mjs';
 import { atomicJSON } from './node-tools.mjs';
+import { loadOperatorConfig } from './operator.mjs';
 
 const origin = 'https://inventory.invalid/';
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
@@ -65,9 +66,9 @@ export async function physicalInventory(config, instanceRoot) {
   return files;
 }
 
-export async function buildIndex(configPath = 'config.json', out = 'dist/data', { dryRun = false } = {}) {
+export async function buildIndex(configPath = 'config.json', out = 'dist/data', { dryRun = false, operatorConfig } = {}) {
   const absolute = resolve(configPath), instance = dirname(absolute);
-  const original = checkConfig(JSON.parse(await readFile(absolute, 'utf8')));
+  const { config: original } = await loadOperatorConfig(absolute, operatorConfig);
   const files = await physicalInventory(original, instance);
   const library = join(instance, 'library'), info = await lstat(library);
   if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Unsafe OKF library root');

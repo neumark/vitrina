@@ -3,8 +3,9 @@ import { spawn } from 'node:child_process';
 import { lstat, readFile, mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, resolve, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { checkConfig, validate } from './core.mjs';
+import { validate } from './core.mjs';
 import { atomicJSON } from './node-tools.mjs';
+import { loadOperatorConfig } from './operator.mjs';
 
 const contentExtensions = new Set(['.txt', '.md', '.pdf', '.doc', '.docx', '.odt', '.rtf', '.csv']);
 const videoExtensions = new Set(['.mp4', '.webm', '.mov', '.m4v', '.mkv', '.avi']);
@@ -90,10 +91,10 @@ export async function runHarness(harness, file, prompt, root) {
   }
 }
 
-export async function generateMetadata({ configPath = 'config.json', file, transcript, message = '', title, summary, tags = [], analyze = false, noAgent = false, out } = {}) {
+export async function generateMetadata({ configPath = 'config.json', operatorConfig, file, transcript, message = '', title, summary, tags = [], analyze = false, noAgent = false, out } = {}) {
   if (!file) throw new Error('metadata requires --file');
   const absoluteConfig = resolve(configPath), root = dirname(absoluteConfig);
-  const config = checkConfig(JSON.parse(await readFile(absoluteConfig, 'utf8')));
+  const { config } = await loadOperatorConfig(absoluteConfig, operatorConfig);
   const source = resolve(file), info = await lstat(source);
   if (!info.isFile() || info.isSymbolicLink()) throw new Error('Source must be a regular file');
   const extension = extname(source).toLowerCase();

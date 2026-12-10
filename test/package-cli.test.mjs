@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +26,8 @@ test('CLI builds an external instance using only package assets', async () => {
   config.metadataSchema = 'family-metadata.schema.json';
   await writeFile(join(fixture, 'config.json'), JSON.stringify(config));
   await writeFile(join(fixture, 'family-metadata.schema.json'), JSON.stringify({ type: 'object' }));
+  await mkdir(join(fixture, '.vitrina'));
+  await writeFile(join(fixture, '.vitrina/operator.json'), JSON.stringify({ agentHarness: { protocol: 'json-stdio', command: ['/Volumes/private-operator-mount/synthetic-secret'] } }));
   const output = execFileSync(process.execPath, [join(root, 'bin/vitrina.mjs'), 'build', '--config', 'config.json', '--out', 'dist'], {
     cwd: fixture, encoding: 'utf8', timeout: 30000,
   });
@@ -33,6 +35,15 @@ test('CLI builds an external instance using only package assets', async () => {
   assert.match(await readFile(join(fixture, 'dist/app.js'), 'utf8'), /Vitrina/);
   assert.match(await readFile(join(fixture, 'dist/config.json'), 'utf8'), /Vitrina demo/);
   assert.doesNotMatch(await readFile(join(fixture, 'dist/config.json'), 'utf8'), /operator|private-operator-mount/);
+  async function scan(directory) {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) await scan(path);
+      else if (!/\.(?:wasm|wav)$/.test(entry.name))
+        assert.doesNotMatch(await readFile(path, 'utf8'), /private-operator-mount|synthetic-secret|VITRINA_STORAGEBOX_PASSWORD/);
+    }
+  }
+  await scan(join(fixture, 'dist'));
   assert.deepEqual(JSON.parse(await readFile(join(fixture, 'dist/family-metadata.schema.json'), 'utf8')), { type: 'object' });
   assert.ok((await readFile(join(fixture, 'dist/sqlite3.wasm'))).length > 100_000);
   assert.match(await readFile(join(fixture, 'dist/sqlite3.LICENSE.md'), 'utf8'), /Apache License/);

@@ -7,8 +7,9 @@ import { basename, dirname, join, resolve, relative, sep } from 'node:path';
 import { constants } from 'node:fs';
 import { stringify as yaml } from 'yaml';
 import { marked } from 'marked';
-import { key, checkConfig } from './core.mjs';
+import { key } from './core.mjs';
 import { eligible, frontmatter, parseHTML } from './sources.mjs';
+import { loadOperatorConfig } from './operator.mjs';
 
 async function fileHash(path) {
   const hash = createHash('sha256');
@@ -78,9 +79,9 @@ async function localNote(root, path) {
   } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
 }
 
-export async function planUpload({ configPath = 'config.json', proposalPath, directory, file, transcript } = {}) {
+export async function planUpload({ configPath = 'config.json', operatorConfig, proposalPath, directory, file, transcript } = {}) {
   const absoluteConfig = resolve(configPath), root = dirname(absoluteConfig);
-  const config = checkConfig(JSON.parse(await readFile(absoluteConfig, 'utf8')));
+  const { config } = await loadOperatorConfig(absoluteConfig, operatorConfig);
   const proposal = proposalPath ? JSON.parse(await readFile(resolve(proposalPath), 'utf8')) : null;
   const source = resolve(file || proposal?.file || '');
   const info = await lstat(source);

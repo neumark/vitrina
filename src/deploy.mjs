@@ -5,8 +5,9 @@ import { readFile, lstat, realpath, mkdir, copyFile, link, unlink, mkdtemp, rm }
 import { constants } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
-import { checkConfig, validate } from './core.mjs';
+import { validate } from './core.mjs';
 import { catalogFingerprint } from './suggestions.mjs';
+import { loadOperatorConfig } from './operator.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
@@ -26,8 +27,8 @@ async function asset(root, name) {
   return { name, file, bytes, digest: sha(bytes) };
 }
 
-export async function planDeploy(configPath = 'config.json', distPath = 'dist', { appPath } = {}) {
-  const absolute = resolve(configPath), instance = dirname(absolute), config = checkConfig(JSON.parse(await readFile(absolute, 'utf8')));
+export async function planDeploy(configPath = 'config.json', distPath = 'dist', { appPath, operatorConfig } = {}) {
+  const absolute = resolve(configPath), instance = dirname(absolute), { config } = await loadOperatorConfig(absolute, operatorConfig);
   const base = appPath || config.site.basePath;
   if (!base || !/^\/(?!\/)(?:[^?#]*\/)?$/.test(base) || base.split('/').some(part => part === '.' || part === '..'))
     throw new Error('deploy requires a reviewed --app-path /vitrina/ or site.basePath');

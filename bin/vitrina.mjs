@@ -11,7 +11,7 @@ const [command, ...args] = process.argv.slice(2),
   options = { tags: [] };
 try {
   if (args.includes('--help') || command === 'help') {
-    console.log("Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload|index|deploy> --config config.json [--base-url URL for offline source fetching]\nmetadata: --file PATH [--message TEXT] [--title TITLE] [--summary TEXT] [--tag TAG]... [--transcript PATH] [--analyze|--no-agent] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply]. Dry run by default; --apply transfers media and stages local OKF, not remote metadata.\nindex: [--out dist/data] [--dry-run]. Inventories physical storage and builds local release assets only.\ndeploy: [--out dist] [--app-path /vitrina/] [--apply]. Dry run by default; --apply stages immutable app/data only and does NOT activate the live site.\nReview metadata before publishing. Text/PDF or supplied-transcript analysis sends attached content to the configured agent/model unless --no-agent is explicit; --transcript does not transcribe video.");
+    console.log("Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload|index|deploy> --config config.json [--base-url URL] [--operator-config PATH for operator commands]\nmetadata: --file PATH [--message TEXT] [--title TITLE] [--summary TEXT] [--tag TAG]... [--transcript PATH] [--analyze|--no-agent] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply]. Dry run by default; --apply transfers media and stages local OKF, not remote metadata.\nindex: [--out dist/data] [--dry-run]. Inventories physical storage and builds local release assets only.\ndeploy: [--out dist] [--app-path /vitrina/] [--apply]. Dry run by default; --apply stages immutable app/data only and does NOT activate the live site.\nOperator commands read ignored .vitrina/operator.json when present, or an explicit --operator-config file. Review metadata before publishing; --transcript does not transcribe video.");
     process.exit(0);
   }
   for (let i = 0; i < args.length; i++) {
@@ -24,7 +24,7 @@ try {
       continue;
     }
     if (
-      !["--config", "--env", "--source", "--out", "--public-url", "--base-url", "--file", "--message", "--title", "--summary", "--transcript", "--proposal", "--directory", "--app-path"].includes(
+      !["--config", "--env", "--source", "--out", "--public-url", "--base-url", "--file", "--message", "--title", "--summary", "--transcript", "--proposal", "--directory", "--app-path", "--operator-config"].includes(
         args[i],
       ) ||
       !args[i + 1]
@@ -38,7 +38,7 @@ try {
     );
     process.exitCode = command && command !== 'help' ? 1 : 0;
   } else if (command === 'build') {
-    if (options.source || options.env || options['public-url'] || options.allowDegraded || options.file || options.tags.length || options.analyze)
+    if (options.source || options.env || options['public-url'] || options.allowDegraded || options.file || options.tags.length || options.analyze || options['operator-config'])
       throw new Error('Unsupported build option');
     console.log(JSON.stringify({ ok: true, ...(await buildInstallation({
       configPath: options.config || 'config.json',
@@ -48,7 +48,7 @@ try {
     if (options.source || options.env || options['public-url'] || options.allowDegraded)
       throw new Error('Unsupported metadata option');
     console.log(JSON.stringify({ ok: true, ...(await generateMetadata({
-      configPath: options.config || 'config.json', file: options.file,
+      configPath: options.config || 'config.json', operatorConfig: options['operator-config'], file: options.file,
       message: options.message, title: options.title, summary: options.summary,
       tags: options.tags, transcript: options.transcript, analyze: options.analyze, noAgent: options['no-agent'],
       out: options.out,
@@ -56,7 +56,7 @@ try {
   } else if (command === 'upload') {
     if (!options.proposal || !options.directory || options.source || options.env || options['public-url'] || options.allowDegraded || options.out || options.tags.length || options.analyze)
       throw new Error('upload requires --proposal and --directory');
-    const input = { configPath: options.config || 'config.json', proposalPath: options.proposal, directory: options.directory, file: options.file, transcript: options.transcript };
+    const input = { configPath: options.config || 'config.json', operatorConfig: options['operator-config'], proposalPath: options.proposal, directory: options.directory, file: options.file, transcript: options.transcript };
     if (options.apply) console.log(JSON.stringify({ ok: true, ...(await applyUpload(input)) }));
     else {
       const plan = await planUpload(input);
@@ -65,11 +65,11 @@ try {
   } else if (command === 'index') {
     if (options.source || options.env || options['public-url'] || options['base-url'] || options.apply || options.file || options.proposal || options.directory || options.tags.length || options.analyze || options['no-agent'])
       throw new Error('Unsupported index option');
-    console.log(JSON.stringify({ ok: true, ...(await buildIndex(options.config || 'config.json', options.out || 'dist/data', { dryRun: Boolean(options['dry-run']) })) }));
+    console.log(JSON.stringify({ ok: true, ...(await buildIndex(options.config || 'config.json', options.out || 'dist/data', { dryRun: Boolean(options['dry-run']), operatorConfig: options['operator-config'] })) }));
   } else if (command === 'deploy') {
     if (options.source || options.env || options['public-url'] || options['base-url'] || options.file || options.proposal || options.directory || options.tags.length || options.analyze || options['no-agent'] || (options.apply && options['dry-run']))
       throw new Error('Unsupported deploy option');
-    console.log(JSON.stringify({ ok: true, ...(await deploy(options.config || 'config.json', options.out || 'dist', { appPath: options['app-path'], apply: Boolean(options.apply) })) }));
+    console.log(JSON.stringify({ ok: true, ...(await deploy(options.config || 'config.json', options.out || 'dist', { appPath: options['app-path'], apply: Boolean(options.apply), operatorConfig: options['operator-config'] })) }));
   } else {
     const { config, configURL, fetcher } = await readInstallation(
       options.config || "config.json",
