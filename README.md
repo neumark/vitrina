@@ -15,6 +15,18 @@ python3 -m http.server 8000 --directory dist
 
 Open `http://localhost:8000/`. The demo includes a generated one-second audio tone, with no private recordings or external media dependencies. Its config assumes port 8000.
 
+## Use the installable CLI
+
+The upstream package exposes a `vitrina` executable. An instance can install a pinned Git ref or package tarball, then run its local binary without copying Vitrina's `src/`, `web/` or `schemas/`:
+
+```sh
+npm install --save-exact 'git+https://github.com/neumark-family/vitrina.git#<reviewed-commit>'
+npx --no-install vitrina check --config config.json
+npx --no-install vitrina build --config config.json --out dist
+```
+
+`build` resolves application assets from the installed package and the config/output paths from the instance directory. The current CLI also provides read-only `doctor`, `snapshot` and local `bake`. `metadata`, `upload`, `index` and `deploy` are specified but **not yet implemented**; do not rely on the current CLI to publish files or app assets. Pin a commit that actually contains the packaged CLI; an uncommitted local checkout is not an installable release.
+
 ## Set up your library
 
 Give your coding agent [the setup runbook](docs/setup.md), [configuration reference](docs/configuration.md), and [organization guide](docs/organization.md). The accepted design is in [SPEC.md](SPEC.md); implementation work is tracked in [Dibber tickets](tickets/).

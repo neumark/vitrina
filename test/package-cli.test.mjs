@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+
+test('npm package includes executable and browser build assets', () => {
+  const [pack] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json'], {
+    cwd: root, encoding: 'utf8', timeout: 30000,
+  }));
+  const files = new Map(pack.files.map(file => [file.path, file]));
+  for (const name of ['bin/vitrina.mjs', 'src/build.mjs', 'web/app.mjs', 'web/index.html', 'web/style.css', 'schemas/config.schema.json'])
+    assert.ok(files.has(name), `missing packaged ${name}`);
+  assert.ok(files.get('bin/vitrina.mjs').mode & 0o111, 'CLI is not executable');
+  assert.ok(![...files.keys()].some(path => /(^|\/)(\.env|node_modules|dist|tickets)(\/|$)/.test(path)));
+});
+
+test('CLI builds an external instance using only package assets', async () => {
+  const fixture = await mkdtemp(join(tmpdir(), 'vitrina-instance-'));
+  await writeFile(join(fixture, 'config.json'), await readFile(join(root, 'examples/demo/config.json')));
+  const output = execFileSync(process.execPath, [join(root, 'bin/vitrina.mjs'), 'build', '--config', 'config.json', '--out', 'dist'], {
+    cwd: fixture, encoding: 'utf8', timeout: 30000,
+  });
+  assert.equal(JSON.parse(output).configured, true);
+  assert.match(await readFile(join(fixture, 'dist/app.js'), 'utf8'), /Vitrina/);
+  assert.match(await readFile(join(fixture, 'dist/config.json'), 'utf8'), /Vitrina demo/);
+});

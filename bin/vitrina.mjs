@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Operator CLI; never sources .env ([VIT-6](../tickets/VIT-6.md)).
+// Packaged operator CLI; never sources .env ([VIT-6](../tickets/VIT-6.md), [VIT-8](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-8.md)).
 import { readInstallation, snapshot, bake } from "../src/node-tools.mjs";
 import { loadCatalog } from "../src/catalog.mjs";
+import { buildInstallation } from '../src/build.mjs';
 const [command, ...args] = process.argv.slice(2),
   options = {};
 try {
@@ -19,11 +20,18 @@ try {
       throw new Error("Invalid arguments");
     options[args[i].slice(2)] = args[++i];
   }
-  if (!["check", "doctor", "snapshot", "bake"].includes(command)) {
+  if (!["check", "doctor", "snapshot", "bake", "build"].includes(command)) {
     console.log(
-      "Usage: npm run vitrina -- <check|doctor|snapshot|bake> --config config.json [--env .env] [--source ID] [--out PATH] [--public-url URL] [--allow-degraded]",
+      "Usage: vitrina <check|doctor|snapshot|bake|build> --config config.json [--env .env] [--source ID] [--out PATH] [--public-url URL] [--allow-degraded]",
     );
-    process.exitCode = command ? 1 : 0;
+    process.exitCode = command && command !== 'help' ? 1 : 0;
+  } else if (command === 'build') {
+    if (options.source || options.env || options['public-url'] || options.allowDegraded)
+      throw new Error('Unsupported build option');
+    console.log(JSON.stringify({ ok: true, ...(await buildInstallation({
+      configPath: options.config || 'config.json',
+      out: options.out || 'dist',
+    })) }));
   } else {
     const { config, configURL, fetcher } = await readInstallation(
       options.config || "config.json",
