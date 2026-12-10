@@ -86,6 +86,40 @@ try {
   await page.getByRole('link', { name: 'A small beginning', exact: true }).click();
   await page.locator('audio').waitFor();
   assert.match(await page.locator('audio').getAttribute('src'), /^http:\/\/localhost:/);
+  const theme = page.getByRole('combobox', { name: 'Theme' });
+  const contrast = () => page.evaluate(() => {
+    const style = getComputedStyle(document.documentElement);
+    const luminance = name => {
+      const hex = style.getPropertyValue(name).trim();
+      const values = [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16) / 255)
+        .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+      return values[0] * 0.2126 + values[1] * 0.7152 + values[2] * 0.0722;
+    };
+    const background = luminance('--background');
+    return Math.min(...['--text', '--accent'].map(name => {
+      const [light, dark] = [background, luminance(name)].sort((a, b) => b - a);
+      return (light + 0.05) / (dark + 0.05);
+    }));
+  });
+  await theme.selectOption('dark');
+  assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
+  assert.ok(await contrast() >= 4.5);
+  await page.reload();
+  assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
+  await page.getByRole('combobox', { name: 'Theme' }).selectOption('system');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
+  await page.getByRole('combobox', { name: 'Theme' }).selectOption('light');
+  assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
+  assert.ok(await contrast() >= 4.5);
+  await page.getByRole('combobox', { name: 'Theme' }).focus();
+  await page.keyboard.press('d');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(
     await page.evaluate(

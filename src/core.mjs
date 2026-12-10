@@ -1,4 +1,4 @@
-// Canonical paths, schema validation and composition ([VIT-2](../tickets/VIT-2.md), [VIT-16](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-16.md)).
+// Canonical paths, schema validation and composition ([VIT-2](../tickets/VIT-2.md), [VIT-16](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-16.md), [VIT-17](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-17.md)).
 import Ajv from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import configSchema from "../schemas/config.schema.json" with { type: "json" };
@@ -178,9 +178,30 @@ export function checkConfig(config) {
     }
   }
   visit(config.inventory);
-  for (const color of Object.values(config.site.colors || {}))
+  const colors = config.site.colors || {};
+  if ((colors.light || colors.dark) && (colors.background || colors.text || colors.accent))
+    throw new Error('Use either per-mode or legacy colors');
+  for (const color of Object.values(colors).flatMap(value => typeof value === 'object' ? Object.values(value) : [value]))
     if (!/^#[\da-f]{6}$/i.test(color))
       throw new Error("Colors must be six-digit hex");
+  const luminance = hex => {
+    const channel = [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16) / 255)
+      .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+    return channel[0] * 0.2126 + channel[1] * 0.7152 + channel[2] * 0.0722;
+  };
+  const contrast = (a, b) => {
+    const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (light + 0.05) / (dark + 0.05);
+  };
+  for (const mode of ['light', 'dark']) {
+    const defaults = mode === 'light'
+      ? { background: '#f5f7fb', text: '#17202a', accent: '#2459b8' }
+      : { background: '#10151d', text: '#edf2fa', accent: '#86c3ff' };
+    const overrides = colors.light || colors.dark ? colors[mode] || {} : mode === 'light' ? colors : {};
+    const palette = { ...defaults, ...overrides };
+    if (contrast(palette.background, palette.text) < 4.5 || contrast(palette.background, palette.accent) < 4.5)
+      throw new Error(`Insufficient ${mode} theme contrast`);
+  }
   return config;
 }
 export function inventoryIds(expr) {

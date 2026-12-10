@@ -8,6 +8,15 @@
       content="A discoverable media collection powered by Vitrina."
     />
     <title>Vitrina</title>
+    <script>
+      try {
+        const choice = localStorage.getItem('vitrina-theme');
+        document.documentElement.dataset.theme = choice === 'light' || choice === 'dark'
+          ? choice : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      } catch {
+        document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      }
+    </script>
     <link rel="stylesheet" href="style.css" />
     <script type="module" src="app.js"></script>
   </head>

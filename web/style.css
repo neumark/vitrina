@@ -1,7 +1,16 @@
+/* Theme tokens for both color schemes ([VIT-17](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-17.md)). */
 :root {
+  color-scheme: light;
   --background: #f5f7fb;
   --text: #17202a;
   --accent: #2459b8;
+  --on-accent: #ffffff;
+  --surface: #ffffff;
+  --panel: #e8edf5;
+  --border: #d5dce7;
+  --muted: #526078;
+  --tag-background: #edf2fc;
+  --tag-text: #244a83;
   font-family:
     system-ui,
     -apple-system,
@@ -12,6 +21,19 @@
   background: var(--background);
   font-size: 16px;
   line-height: 1.55;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #10151d;
+  --text: #edf2fa;
+  --accent: #86c3ff;
+  --on-accent: #10151d;
+  --surface: #1b2532;
+  --panel: #243247;
+  --border: #43536b;
+  --muted: #b7c8db;
+  --tag-background: #294462;
+  --tag-text: #e0efff;
 }
 * {
   box-sizing: border-box;
@@ -28,11 +50,24 @@ input,
 select {
   font: inherit;
 }
+:root[data-theme="dark"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23edf2fa' stroke-width='2'/%3E%3C/svg%3E");
+}
+.theme-switch {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+.theme-switch select {
+  min-width: 6rem;
+  padding: 0.45rem 1.7rem 0.45rem 0.5rem;
+}
 button,
 .button {
   border: 1px solid var(--accent);
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   border-radius: 0.55rem;
   padding: 0.65rem 1rem;
   cursor: pointer;
@@ -44,11 +79,11 @@ button:disabled {
 }
 input,
 select {
-  border: 1px solid #aeb8c9;
+  border: 1px solid var(--border);
   border-radius: 0.45rem;
   padding: 0.65rem;
-  background: white;
-  color: #17202a;
+  background: var(--surface);
+  color: var(--text);
   min-width: 0;
 }
 select {
@@ -72,10 +107,11 @@ select:focus-visible {
 }
 .topbar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   padding: 1.6rem 0;
-  border-bottom: 1px solid #d5dce7;
+  border-bottom: 1px solid var(--border);
   gap: 1rem;
 }
 .brand {
@@ -89,7 +125,7 @@ select:focus-visible {
 }
 .brand-mark {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   display: grid;
   place-items: center;
   width: 2.4rem;
@@ -128,10 +164,10 @@ h2 {
   align-items: end;
   gap: 1rem;
   flex-wrap: wrap;
-  background: #e8edf5;
+  background: var(--panel);
   padding: 1.2rem;
   border-radius: 0.8rem;
-  color: #17202a;
+  color: var(--text);
 }
 .filters label {
   display: flex;
@@ -157,8 +193,8 @@ h2 {
   margin: 0;
   padding: 0.4rem;
   list-style: none;
-  background: white;
-  border: 1px solid #aeb8c9;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 0.45rem;
   box-shadow: 0 0.5rem 1rem #17202a22;
   max-height: 16rem;
@@ -171,7 +207,7 @@ h2 {
 }
 .suggestions a:hover,
 .suggestions a:focus-visible {
-  background: #edf2fc;
+  background: var(--panel);
 }
 .grid {
   display: grid;
@@ -179,23 +215,23 @@ h2 {
   gap: 1.1rem;
 }
 .card {
-  background: white;
-  border: 1px solid #dce2ed;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 0.8rem;
   padding: 1.4rem;
-  color: #17202a;
+  color: var(--text);
   overflow-wrap: anywhere;
   box-shadow: 0 4px 12px #17202a05;
 }
 .kind {
   font-size: 0.85rem;
-  color: #526078;
+  color: var(--muted);
   font-weight: 700;
   letter-spacing: 0.08em;
 }
 .path,
 .muted {
-  color: #59677c;
+  color: var(--muted);
   font-size: 0.9rem;
   overflow-wrap: anywhere;
 }
@@ -207,10 +243,10 @@ h2 {
 }
 .tags span {
   font-size: 0.85rem;
-  background: #edf2fc;
+  background: var(--tag-background);
   padding: 0.2rem 0.55rem;
   border-radius: 0.3rem;
-  color: #244a83;
+  color: var(--tag-text);
 }
 .result-count {
   font-size: 0.9rem;
@@ -260,17 +296,17 @@ h2 {
 .description pre {
   overflow: auto;
   white-space: pre-wrap;
-  background: #e8edf5;
+  background: var(--panel);
   padding: 1rem;
-  color: #17202a;
+  color: var(--text);
   border-radius: 0.5rem;
 }
 .description blockquote {
   margin: 1rem 0;
   border-left: 3px solid var(--accent);
   padding: 0.5rem 1rem;
-  background: #e8edf5;
-  color: #17202a;
+  background: var(--panel);
+  color: var(--text);
 }
 .description table {
   display: block;
@@ -281,7 +317,7 @@ h2 {
 .description td,
 .description th {
   padding: 0.5rem;
-  border: 1px solid #b5c0d0;
+  border: 1px solid var(--border);
 }
 dt {
   font-weight: 650;
@@ -292,10 +328,10 @@ dd {
   overflow-wrap: anywhere;
 }
 footer {
-  border-top: 1px solid #d5dce7;
+  border-top: 1px solid var(--border);
   padding: 1.5rem 0 2rem;
   font-size: 0.85rem;
-  color: #59677c;
+  color: var(--muted);
 }
 #status {
   overflow-wrap: anywhere;
@@ -307,7 +343,7 @@ footer {
 .skip:focus {
   left: 1rem;
   top: 1rem;
-  background: white;
+  background: var(--surface);
   padding: 1rem;
   z-index: 10;
 }

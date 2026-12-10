@@ -64,6 +64,8 @@ For a site reached through multiple hostnames, configure `site.basePath` (for ex
 
 The `--config` build writes the installation config to `dist/config.json` and removes the demo-only files. A build without `--config` installs the demo. Keep your media separate from this build output. Follow the runbook to place the app where it cannot mask an Apache listing.
 
+The React app supports system, light and dark themes with a saved preference. Legacy `site.colors` (`background`, `text`, `accent`) customizes light mode; use `site.colors.light` and `site.colors.dark` objects for separate validated palettes. Background/text and accent contrast must remain readable. The branded favicon awaits the original dark-logo source asset.
+
 ## Choose membership explicitly
 
 ```json

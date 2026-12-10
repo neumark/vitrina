@@ -35,6 +35,24 @@
             },
             "accent": {
               "type": "string"
+            },
+            "light": {
+              "type": "object",
+              "properties": {
+                "background": { "type": "string" },
+                "text": { "type": "string" },
+                "accent": { "type": "string" }
+              },
+              "additionalProperties": false
+            },
+            "dark": {
+              "type": "object",
+              "properties": {
+                "background": { "type": "string" },
+                "text": { "type": "string" },
+                "accent": { "type": "string" }
+              },
+              "additionalProperties": false
             }
           },
           "required": [],

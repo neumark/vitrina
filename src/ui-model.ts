@@ -21,7 +21,7 @@ export interface SuggestionIndex {
 }
 
 export interface Config {
-  site: { name: string; colors?: Record<string, string> };
+  site: { name: string; colors?: Record<string, string | Record<string, string>> };
   libraryUrl: string;
   display?: { title?: string; summary?: string; tags?: string; filters?: string[]; sort?: string; browseDate?: string };
 }
