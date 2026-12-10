@@ -1,11 +1,11 @@
-// Stages immutable releases and explicitly switches the entry last ([VIT-25](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-25.md)).
+// Stages immutable releases and explicitly switches the entry last ([VIT-25](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-25.md), [VIT-28](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-28.md)).
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { readFile, writeFile, rename, lstat, realpath, mkdir, copyFile, link, unlink, mkdtemp, rm } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
-import { validate } from './core.mjs';
+import { checkConfig, validate } from './core.mjs';
 import { catalogFingerprint } from './suggestions.mjs';
 import { loadOperatorConfig } from './operator.mjs';
 import { planOKF, applyOKF } from './okf-publisher.mjs';
@@ -13,6 +13,7 @@ import { planOKF, applyOKF } from './okf-publisher.mjs';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
 const schemas = ['catalog-pointer', 'catalog', 'config', 'descriptions', 'directory', 'metadata', 'snapshot'].map(name => `schemas/${name}.schema.json`);
+export const bootstrapFor = appId => Buffer.from(`<!doctype html><meta charset="utf-8"><title>Vitrina</title><script>location.replace(new URL('releases/${appId}/index.html'+location.search+location.hash,location.href))</script><noscript><a href="releases/${appId}/index.html">Open Vitrina</a></noscript>\n`);
 
 function safePath(value) {
   if (typeof value !== 'string' || value.startsWith('/') || value.split('/').some(part => !part || part === '.' || part === '..' || part.startsWith('.')) || /[\\\x00-\x1f]/.test(value))
@@ -94,7 +95,7 @@ export async function planDeploy(configPath = 'config.json', distPath = 'dist', 
     ...app.map(item => ({ ...item, remote: `${prefix}/releases/${appId}/${item.name}` })),
   ];
   const entryPoint = `${prefix}/index.html`;
-  const bootstrap = Buffer.from(`<!doctype html><meta charset="utf-8"><title>Vitrina</title><script>location.replace(new URL('releases/${appId}/index.html'+location.search+location.hash,location.href))</script><noscript><a href="releases/${appId}/index.html">Open Vitrina</a></noscript>\n`);
+  const bootstrap = bootstrapFor(appId);
   return { appId, dataId, catalogHash: hash, entries, entryPoint, bootstrap, hostNeutral: Boolean(config.site.basePath), configuredBase: config.site.basePath, storage: storage.type === 'local' ? { ...storage, root: resolve(instance, storage.root) } : storage, activated: false };
 }
 
@@ -194,6 +195,7 @@ export async function deploy(configPath, distPath, options = {}) {
     changes.push({ ...item, present: Boolean(before) });
   }
   const previous = options.activate ? await remote.read(plan.entryPoint) : undefined;
+  const previousAppId = previous && /releases\/([a-f0-9]{24})\/index\.html/.exec(Buffer.from(previous).toString('utf8'))?.[1] || null;
   const instance = dirname(resolve(configPath));
   const okf = options.activate ? await planOKF(instance, remote, options.okfNames) : null;
   if (!options.apply) return { dryRun: true, appId: plan.appId, dataId: plan.dataId, paths: changes.filter(item => !item.present).map(item => item.remote), ...(options.activate ? { entryPoint: plan.entryPoint, okfPaths: okf.changes.filter(item => item.changed).map(item => item.path) } : {}), activated: false };
@@ -229,5 +231,74 @@ export async function deploy(configPath, distPath, options = {}) {
     } catch { throw new Error('Activation and rollback failed; inspect only ' + plan.entryPoint); }
     throw new Error('Activation failed and previous entry point was restored: ' + error.message);
   }
-  return { appId: plan.appId, dataId: plan.dataId, staged, publishedOKF: publishedOKF.published, entryPoint: plan.entryPoint, activated: true };
+  return { appId: plan.appId, previousAppId, dataId: plan.dataId, staged, publishedOKF: publishedOKF.published, entryPoint: plan.entryPoint, activated: true };
+}
+
+export async function rollback(configPath, appId, options = {}) {
+  if (!/^[a-f0-9]{24}$/.test(appId || '')) throw new Error('Rollback requires a reviewed 24-character app release ID');
+  const { config, root } = await loadOperatorConfig(configPath, options.operatorConfig);
+  const base = config.site.basePath;
+  if (!base) throw new Error('Rollback requires host-neutral site.basePath');
+  const prefix = base.replace(/\/$/, ''), entryPoint = `${prefix}/index.html`;
+  const remote = options.remote || deployTransport(config.operator.storage.type === 'local'
+    ? { ...config.operator.storage, root: resolve(root, config.operator.storage.root) } : config.operator.storage);
+  const appBase = `${prefix}/releases/${appId}`;
+  const readRequired = async path => {
+    const bytes = await remote.read(path);
+    if (bytes === null) throw new Error('Retained release asset missing: ' + path);
+    return bytes;
+  };
+  const targetConfig = checkConfig(JSON.parse((await readRequired(appBase + '/config.json')).toString('utf8')));
+  if (targetConfig.site.basePath !== base) throw new Error('Retained app base path differs');
+  const match = new RegExp('^' + prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/data/releases/([\\w-]+)/current\\.json$').exec(targetConfig.catalogUrl || '');
+  if (!match) throw new Error('Retained app does not pin an immutable data release');
+  const dataBase = `${prefix}/data/releases/${match[1]}`;
+  const pointer = JSON.parse((await readRequired(dataBase + '/current.json')).toString('utf8'));
+  if (pointer.version !== 1 || pointer.catalogUrl !== 'catalog.json' || pointer.suggestionsUrl !== 'suggestions.json' || pointer.browseUrl !== 'browse.json' || (targetConfig.fullText?.transcripts && pointer.fullTextUrl !== 'fulltext.sqlite'))
+    throw new Error('Retained data pointer is invalid');
+  const catalog = validate('catalog', JSON.parse((await readRequired(dataBase + '/catalog.json')).toString('utf8')));
+  const hash = await catalogFingerprint(catalog, targetConfig);
+  for (const name of ['suggestions.json', 'browse.json']) {
+    const index = JSON.parse((await readRequired(dataBase + '/' + name)).toString('utf8'));
+    if (index.catalogHash !== hash) throw new Error('Retained index does not match catalog');
+  }
+  if (pointer.fullTextUrl) {
+    const bytes = await readRequired(dataBase + '/fulltext.sqlite');
+    const work = await mkdtemp(join(tmpdir(), 'vitrina-rollback-db-'));
+    try {
+      const file = join(work, 'fulltext.sqlite');
+      await writeFile(file, bytes);
+      const { DatabaseSync } = await import('node:sqlite');
+      const db = new DatabaseSync(file, { readOnly: true });
+      try { if (db.prepare('SELECT value FROM meta WHERE key=?').get('catalog_hash')?.value !== hash) throw new Error('Retained full-text index does not match catalog'); }
+      finally { db.close(); }
+    } finally { await rm(work, { recursive: true, force: true }); }
+  }
+  const appAssets = ['app.js', 'fulltext-worker.js', 'sqlite3.wasm', 'sqlite3.LICENSE.md', 'style.css', 'config.json', ...schemas];
+  if (typeof targetConfig.metadataSchema === 'string' && !/^[a-z][a-z0-9+.-]*:/i.test(targetConfig.metadataSchema)) appAssets.push(safePath(targetConfig.metadataSchema));
+  appAssets.push('index.html');
+  const appHash = createHash('sha256');
+  for (const name of appAssets) appHash.update(name + '\0' + sha(await readRequired(appBase + '/' + name)) + '\n');
+  if (appHash.digest('hex').slice(0, 24) !== appId) throw new Error('Retained app assets do not match release ID');
+  const desired = bootstrapFor(appId), previous = await remote.read(entryPoint);
+  const same = (a, b) => a === null || b === null ? a === b : Buffer.from(a).equals(Buffer.from(b));
+  if (!options.apply) return { dryRun: true, appId, dataId: match[1], entryPoint, checkedAssets: appAssets.length + 4 + Number(Boolean(pointer.fullTextUrl)), activated: false };
+  if (same(previous, desired)) return { appId, dataId: match[1], entryPoint, alreadyActive: true, activated: true };
+  if (!same(await remote.read(entryPoint), previous)) throw new Error('Live entry point changed concurrently');
+  try {
+    await remote.writeMutable(entryPoint, desired);
+    if (!same(await remote.read(entryPoint), desired)) throw new Error('Rollback entry verification failed');
+  } catch (error) {
+    try {
+      const observed = await remote.read(entryPoint);
+      if (!same(observed, previous)) {
+        if (!same(observed, desired)) throw new Error('Unrecognized concurrent entry-point change');
+        if (previous === null) await remote.removeOwned(entryPoint);
+        else await remote.writeMutable(entryPoint, previous);
+      }
+      if (!same(await remote.read(entryPoint), previous)) throw new Error('Prior entry verification failed');
+    } catch { throw new Error('Rollback switch and restoration both failed; inspect only ' + entryPoint); }
+    throw new Error('Rollback switch failed; prior entry restored: ' + error.message);
+  }
+  return { appId, dataId: match[1], entryPoint, activated: true };
 }

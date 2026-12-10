@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { buildSuggestions } from '../src/suggestions.mjs';
-import { planDeploy, deploy, deployTransport } from '../src/deploy.mjs';
+import { planDeploy, deploy, deployTransport, rollback, bootstrapFor } from '../src/deploy.mjs';
 import { createHash } from 'node:crypto';
 
 const schemaNames = ['catalog-pointer', 'catalog', 'config', 'descriptions', 'directory', 'metadata', 'snapshot'].map(name => `schemas/${name}.schema.json`);
@@ -142,4 +142,58 @@ test('reviewed OKF is published before the final entry switch; drift blocks it',
   await writeFile(join(another.root, '.vitrina/okf-baseline.json'), JSON.stringify({ '/index.md': createHash('sha256').update(old).digest('hex') }));
   await assert.rejects(deploy(join(another.root, 'config.json'), another.dist, { apply: true, activate: true, okfNames: ['library/index.md'] }), /Remote OKF drift/);
   assert.equal(await readFile(join(another.storage, 'vitrina/index.html'), 'utf8'), 'previous live entry');
+});
+
+test('manual rollback verifies retained app/data and restores an earlier app entry', async () => {
+  const { root, storage, dist } = await fixture();
+  const configPath = join(root, 'config.json'), options = { apply: true, activate: true, okfNames: [] };
+  const first = await deploy(configPath, dist, options);
+  await writeFile(join(dist, 'app.js'), 'new synthetic app version');
+  const second = await deploy(configPath, dist, options);
+  assert.notEqual(first.appId, second.appId);
+  assert.equal(second.previousAppId, first.appId);
+  const preview = await rollback(configPath, first.appId);
+  assert.equal(preview.dryRun, true);
+  assert.equal(preview.activated, false);
+  const result = await rollback(configPath, first.appId, { apply: true });
+  assert.equal(result.activated, true);
+  assert.equal(await readFile(join(storage, 'vitrina/index.html'), 'utf8'), bootstrapFor(first.appId).toString());
+  assert.equal(await readFile(join(storage, 'video.mp4'), 'utf8'), 'contributor media');
+  await writeFile(join(storage, `vitrina/releases/${second.appId}/app.js`), 'corrupted new app');
+  await assert.rejects(rollback(configPath, second.appId), /do not match release ID/);
+  assert.equal(await readFile(join(storage, 'vitrina/index.html'), 'utf8'), bootstrapFor(first.appId).toString());
+});
+
+test('failures at data and shell staging boundaries preserve the prior entry', async () => {
+  for (const failAt of Array.from({ length: 18 }, (_, index) => index + 1)) {
+    const { root, storage, dist } = await fixture();
+    let writes = 0;
+    const staged = new Map([['/vitrina/index.html', Buffer.from('previous live entry')]]);
+    const remote = { read: async path => staged.get(path) ?? null,
+      writeImmutable: async (path, file) => {
+        if (++writes === failAt) throw new Error('injected immutable failure');
+        staged.set(path, Buffer.isBuffer(file) ? file : await readFile(file));
+      },
+      writeMutable: async () => { throw new Error('entry should not switch'); },
+    };
+    await assert.rejects(deploy(join(root, 'config.json'), dist, { apply: true, activate: true, remote, okfNames: [] }), /injected immutable failure/);
+    assert.equal(staged.get('/vitrina/index.html').toString(), 'previous live entry');
+    assert.equal(await readFile(join(storage, 'video.mp4'), 'utf8'), 'contributor media');
+  }
+});
+
+test('a failed manual rollback restores the currently active entry', async () => {
+  const { root, storage, dist } = await fixture();
+  const configPath = join(root, 'config.json'), options = { apply: true, activate: true, okfNames: [] };
+  const first = await deploy(configPath, dist, options);
+  await writeFile(join(dist, 'app.js'), 'second app version');
+  const second = await deploy(configPath, dist, options);
+  const transport = deployTransport({ type: 'local', root: storage });
+  let fail = true;
+  const remote = { ...transport, writeMutable: async (path, bytes) => {
+    await transport.writeMutable(path, bytes);
+    if (fail) { fail = false; throw new Error('injected rollback interruption'); }
+  } };
+  await assert.rejects(rollback(configPath, first.appId, { apply: true, remote }), /prior entry restored/);
+  assert.equal(await readFile(join(storage, 'vitrina/index.html'), 'utf8'), bootstrapFor(second.appId).toString());
 });

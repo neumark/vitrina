@@ -42,7 +42,7 @@
     "vitrina": "node bin/vitrina.mjs",
     "check": "npm run typecheck && node scripts/check-project.mjs",
     "typecheck": "tsc --noEmit",
-    "test:browser": "npm run build && node scripts/browser-check.mjs"
+    "test:browser": "npm run build && node scripts/browser-check.mjs && node scripts/release-browser-check.mjs"
   },
   "dependencies": {
     "@sqlite.org/sqlite-wasm": "3.55.0-build1",
