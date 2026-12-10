@@ -350,6 +350,22 @@
     "catalogUrl": {
       "type": "string",
       "minLength": 1
+    },
+    "operator": {
+      "type": "object",
+      "properties": {
+        "agentHarness": {
+          "type": "object",
+          "properties": {
+            "command": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+            "protocol": { "enum": ["opencode-v2", "json-stdio"] },
+            "timeoutMs": { "type": "integer", "minimum": 1000, "maximum": 600000 }
+          },
+          "required": ["command", "protocol"],
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
     }
   },
   "required": [
