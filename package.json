@@ -21,7 +21,8 @@
     "./build": "./src/build.mjs",
     "./metadata": "./src/metadata.mjs",
     "./upload": "./src/upload.mjs",
-    "./suggestions": "./src/suggestions.mjs"
+    "./suggestions": "./src/suggestions.mjs",
+    "./indexer": "./src/indexer.mjs"
   },
   "files": [
     "bin/",

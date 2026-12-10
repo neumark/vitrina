@@ -29,7 +29,7 @@ export async function loadCatalog(
       throw new Error("Catalog pointer escapes release directory");
     const catalog = validate('catalog', JSON.parse(await ctx.request(target.href)));
     const extras = {};
-    for (const [field, key] of [['suggestionsUrl', 'suggestionsUrl'], ['fullTextUrl', 'fullTextUrl']]) {
+    for (const [field, key] of [['suggestionsUrl', 'suggestionsUrl'], ['fullTextUrl', 'fullTextUrl'], ['browseUrl', 'browseUrl']]) {
       if (!pointer[field]) continue;
       const target = new URL(pointer[field], base);
       if (target.origin !== new URL(base).origin || !target.pathname.startsWith(new URL('.', base).pathname))

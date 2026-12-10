@@ -18,6 +18,10 @@
       "type": "string",
       "minLength": 1
     },
+    "browseUrl": {
+      "type": "string",
+      "minLength": 1
+    },
     "$schema": {
       "type": "string"
     }

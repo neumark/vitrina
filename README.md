@@ -25,7 +25,7 @@ npx --no-install vitrina check --config config.json
 npx --no-install vitrina build --config config.json --out dist
 ```
 
-`build` resolves application assets from the installed package and the config/output paths from the instance directory. The CLI also provides read-only `doctor`, `snapshot` and local `bake`. `index` and `deploy` are specified but **not yet implemented**; do not rely on this CLI to publish app assets. Pin a commit that actually contains the packaged CLI; an uncommitted local checkout is not an installable release.
+`build` resolves application assets from the installed package and the config/output paths from the instance directory. The CLI also provides read-only `doctor`, `snapshot` and local `bake`. `index` prepares a local catalog release; `deploy` is **not yet implemented**. Do not rely on this CLI to publish app assets. Pin a commit that actually contains the packaged CLI; an uncommitted local checkout is not an installable release.
 
 `metadata` prepares a reviewable proposal without uploading anything:
 
@@ -46,7 +46,16 @@ npx --no-install vitrina upload --config config.json --proposal .vitrina/proposa
 npx --no-install vitrina upload --config config.json --proposal .vitrina/proposal.json --directory /family-events/reunion --apply
 ```
 
-`operator.storage` in the instance config supplies the transport, e.g. `{"type":"rsync","remote":"storagebox:neumark-family","sshPort":23}` or a local test/mounted root `{"type":"local","root":"/path/to/storage"}`. Dry-run makes no writes; apply verifies the media and stages sidecar/ancestor OKF edits under the instance's `library/`. It **does not publish the Markdown or refresh a catalog**; those steps require the pending index/deploy work. A conflicting media destination or handwritten concept stops the operation. The local transport requires atomic hard-link support and fails otherwise. Never use a mounted box as a required family viewing path.
+`operator.storage` in the instance config supplies the transport, e.g. `{"type":"rsync","remote":"storagebox:neumark-family","sshPort":23}` or a local test/mounted root `{"type":"local","root":"/path/to/storage"}`. Dry-run makes no writes; apply verifies the media and stages sidecar/ancestor OKF edits under the instance's `library/`. It **does not publish the Markdown or refresh a catalog**; those are separate reviewed steps. A conflicting media destination or handwritten concept stops the operation. The local transport requires atomic hard-link support and fails otherwise. Never use a mounted box as a required family viewing path.
+
+After reviewed OKF publication, prepare a complete release locally without needing an SMB mount:
+
+```sh
+npx --no-install vitrina index --config config.json --out dist/data --dry-run
+npx --no-install vitrina index --config config.json --out dist/data
+```
+
+`index` reads the configured physical storage via SSH/rsync (or a local test transport), joins Git-owned OKF, and strictly fails on missing child indexes or incomplete inventory. It writes versioned `catalog.json`, `browse.json`, `suggestions.json`, optional `fulltext.sqlite`, and a local `data/current.json` pointer last; it also sets `catalogUrl` in staged `dist/config.json`. It **does not upload or activate** any of these assets. Direct media and unindexed files remain in the physical inventory. The current CLI supports this family-style physical+OKF composition; other source combinations remain supported by the older `bake` command.
 
 ## Set up your library
 
