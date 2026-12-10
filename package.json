@@ -17,6 +17,7 @@
     "./core": "./src/core.mjs",
     "./catalog": "./src/catalog.mjs",
     "./sources": "./src/sources.mjs",
+    "./node-tools": "./src/node-tools.mjs",
     "./build": "./src/build.mjs",
     "./metadata": "./src/metadata.mjs",
     "./upload": "./src/upload.mjs"
