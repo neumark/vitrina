@@ -37,6 +37,8 @@ npx --no-install vitrina metadata --config config.json --file '/path/clip.mp4' -
 
 Images/videos use only filename and explicit flags by default; they do not infer dates or contents. Text documents/PDFs and videos with a **supplied** transcript invoke an agent harness. The default is OpenCode V2 `opencode run --standalone --agent vitrina-metadata --format json`; the CLI creates a temporary no-tools agent profile and isolated working directory, strips Storage Box credential environment variables, and may send the attachment to your configured model provider. This profile restricts OpenCode tools, not arbitrary trusted global plugin code or the provider's handling of attached content. A transcript path does not generate a transcript. Configure a different trusted harness in instance `config.json` with `operator.agentHarness`, for example `{"command":["my-metadata-adapter"],"protocol":"json-stdio","timeoutMs":120000}`. The custom adapter receives `{file,prompt}` JSON on stdin and must return only `{title?,summary?,tags?}` JSON on stdout; it is **not** sandboxed by the OpenCode profile. Review factual claims before writing sidecars. Verify your provider and PDF attachment support before relying on live content analysis.
 
+If you already have the title/tags and a supplied transcript, pass `--no-agent` to prepare deterministic metadata without sending the transcript to a model. This does not transcribe or analyze the file; the transcript is preserved for a later reviewed sidecar.
+
 After reviewing the proposal, preview and explicitly apply an upload:
 
 ```sh

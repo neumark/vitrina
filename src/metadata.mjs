@@ -90,7 +90,7 @@ export async function runHarness(harness, file, prompt, root) {
   }
 }
 
-export async function generateMetadata({ configPath = 'config.json', file, transcript, message = '', title, summary, tags = [], analyze = false, out } = {}) {
+export async function generateMetadata({ configPath = 'config.json', file, transcript, message = '', title, summary, tags = [], analyze = false, noAgent = false, out } = {}) {
   if (!file) throw new Error('metadata requires --file');
   const absoluteConfig = resolve(configPath), root = dirname(absoluteConfig);
   const config = checkConfig(JSON.parse(await readFile(absoluteConfig, 'utf8')));
@@ -107,7 +107,8 @@ export async function generateMetadata({ configPath = 'config.json', file, trans
     if (!t.isFile() || t.isSymbolicLink() || t.size > 4 * 1024 * 1024) throw new Error('Invalid transcript file');
     new TextDecoder('utf-8', { fatal: true }).decode(await readFile(transcriptFile));
   }
-  const needsHarness = analyze || Boolean(transcriptFile) || contentExtensions.has(extension);
+  if (analyze && noAgent) throw new Error('Choose either --analyze or --no-agent');
+  const needsHarness = !noAgent && (analyze || Boolean(transcriptFile) || contentExtensions.has(extension));
   let proposed = {};
   if (needsHarness) {
     const harness = config.operator?.agentHarness || DEFAULT_HARNESS;

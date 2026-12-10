@@ -9,11 +9,11 @@ const [command, ...args] = process.argv.slice(2),
   options = { tags: [] };
 try {
   if (args.includes('--help') || command === 'help') {
-    console.log("Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload> --config config.json [--base-url URL for offline source fetching]\nmetadata: --file PATH [--message TEXT] [--title TITLE] [--summary TEXT] [--tag TAG]... [--transcript PATH] [--analyze] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply]. Dry run by default; --apply transfers media and stages local OKF, not remote metadata.\nReview metadata before publishing. Text/PDF or supplied-transcript analysis sends attached content to the configured agent/model; --transcript does not transcribe video. Index/deploy commands are not implemented yet.");
+    console.log("Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload> --config config.json [--base-url URL for offline source fetching]\nmetadata: --file PATH [--message TEXT] [--title TITLE] [--summary TEXT] [--tag TAG]... [--transcript PATH] [--analyze|--no-agent] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply]. Dry run by default; --apply transfers media and stages local OKF, not remote metadata.\nReview metadata before publishing. Text/PDF or supplied-transcript analysis sends attached content to the configured agent/model unless --no-agent is explicit; --transcript does not transcribe video. Index/deploy commands are not implemented yet.");
     process.exit(0);
   }
   for (let i = 0; i < args.length; i++) {
-    if (["--allow-degraded", "--analyze", "--apply"].includes(args[i])) {
+    if (["--allow-degraded", "--analyze", "--no-agent", "--apply"].includes(args[i])) {
       options[args[i].slice(2)] = true;
       continue;
     }
@@ -48,7 +48,7 @@ try {
     console.log(JSON.stringify({ ok: true, ...(await generateMetadata({
       configPath: options.config || 'config.json', file: options.file,
       message: options.message, title: options.title, summary: options.summary,
-      tags: options.tags, transcript: options.transcript, analyze: options.analyze,
+      tags: options.tags, transcript: options.transcript, analyze: options.analyze, noAgent: options['no-agent'],
       out: options.out,
     })) }));
   } else if (command === 'upload') {

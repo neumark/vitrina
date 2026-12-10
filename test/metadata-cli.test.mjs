@@ -26,6 +26,18 @@ test('images and videos use deterministic metadata without inferring dates or co
   assert.deepEqual(JSON.parse(await readFile(join(dir, 'proposal.json'), 'utf8')).metadata, result.metadata);
 });
 
+test('supplied transcript can be preserved without a model call', async () => {
+  const { dir } = await fixture();
+  const file = join(dir, 'clip.mp4'), transcript = join(dir, 'clip.txt');
+  await writeFile(file, 'synthetic video');
+  await writeFile(transcript, '00:01 Hello family');
+  const proposal = await generateMetadata({ configPath: join(dir, 'config.json'), file, transcript, noAgent: true, title: 'Family greeting', tags: ['family'] });
+  assert.equal(proposal.generatedBy, 'deterministic');
+  assert.equal(proposal.transcript, transcript);
+  assert.doesNotMatch(JSON.stringify(proposal), /Hello family/);
+  await assert.rejects(generateMetadata({ configPath: join(dir, 'config.json'), file, analyze: true, noAgent: true }), /either/);
+});
+
 test('configured argv harness analyzes documents and supplied video transcripts', async () => {
   const { dir, config } = await fixture();
   const script = join(dir, 'harness.mjs');
