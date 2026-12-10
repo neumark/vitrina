@@ -16,6 +16,10 @@
           "type": "string",
           "format": "uri"
         },
+        "basePath": {
+          "type": "string",
+          "pattern": "^/(?!/)(?:[^?#]*\\/)?$"
+        },
         "name": {
           "type": "string",
           "minLength": 1
@@ -37,12 +41,16 @@
           "additionalProperties": false
         }
       },
-      "required": ["url", "name"],
+      "required": ["name"],
+      "anyOf": [{ "required": ["url"] }, { "required": ["basePath"] }],
       "additionalProperties": false
     },
     "libraryUrl": {
       "type": "string",
-      "format": "uri"
+      "anyOf": [
+        { "format": "uri" },
+        { "pattern": "^/(?!/)(?:[^?#]*\\/)?$" }
+      ]
     },
     "directorySources": {
       "type": "array",

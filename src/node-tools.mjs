@@ -1,9 +1,9 @@
-// Data-only credentials, snapshots and immutable bakes ([VIT-6](../tickets/VIT-6.md)).
+// Data-only credentials, snapshots and immutable bakes ([VIT-6](../tickets/VIT-6.md), [VIT-16](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-16.md)).
 import { readFile, mkdir, writeFile, rename, rm } from "node:fs/promises";
 import { dirname, resolve, join } from "node:path";
 import { randomUUID, createHash } from "node:crypto";
 import { parse as parseEnv } from "dotenv";
-import { checkConfig, validate } from "./core.mjs";
+import { checkConfig, resolveRuntimeConfig, validate } from "./core.mjs";
 import { context, loadDirectory, parseHTML } from "./sources.mjs";
 import { descriptionRecords } from "./descriptions.mjs";
 import { loadCatalog } from "./catalog.mjs";
@@ -63,9 +63,17 @@ export function authenticatedFetch(
     throw new Error("Too many redirects");
   };
 }
-export async function readInstallation(path, envPath) {
-  const config = checkConfig(JSON.parse(await readFile(path, "utf8")));
-  const configURL = new URL("config.json", config.site.url).href;
+export async function readInstallation(path, envPath, baseURL) {
+  const raw = checkConfig(JSON.parse(await readFile(path, "utf8")));
+  if (raw.site.basePath && !baseURL) throw new Error('Host-neutral offline sources require --base-url');
+  if (baseURL) {
+    const url = new URL(baseURL);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
+      throw new Error('Invalid offline base URL');
+  }
+  const site = raw.site.basePath ? new URL(raw.site.basePath, baseURL) : new URL(raw.site.url);
+  const configURL = new URL('config.json', site).href;
+  const config = resolveRuntimeConfig(raw, configURL);
   const credentials = await readCredentials(
     envPath || join(dirname(path), ".env"),
   );
@@ -153,6 +161,11 @@ export async function bake(
   const id = randomUUID(),
     release = join(resolve(out), "releases", id),
     base = new URL(`releases/${id}/`, publicURL || new URL("data/", configURL));
+  const origin = new URL(configURL).origin;
+  const portable = input => {
+    const url = new URL(input);
+    return url.origin === origin ? url.pathname + url.search + url.hash : url.href;
+  };
   await mkdir(join(release, "assets"), { recursive: true });
   const saved = new Map();
   try {
@@ -194,7 +207,7 @@ export async function bake(
             const bytes = Buffer.concat(chunks);
             const name = createHash("sha256").update(bytes).digest("hex") + ext;
             await writeFile(join(release, "assets", name), bytes);
-            saved.set(url, new URL("assets/" + name, base).href);
+            saved.set(url, portable(new URL("assets/" + name, base).href));
           }
           img.setAttribute("src", saved.get(url));
         } catch (e) {
@@ -203,8 +216,14 @@ export async function bake(
           catalog.diagnostics.push(`${item.path}: image unavailable`);
         }
       }
+      for (const element of doc.querySelectorAll('a[href],img[src]')) {
+        const attribute = element.tagName.toLowerCase() === 'a' ? 'href' : 'src';
+        const value = element.getAttribute(attribute);
+        if (value && /^https?:/i.test(value)) element.setAttribute(attribute, portable(value));
+      }
       item.description.html = doc.body.innerHTML;
       item.description.text = doc.body.textContent;
+      item.description.source = portable(item.description.source);
     }
     validate("catalog", catalog);
     await atomicJSON(join(release, "catalog.json"), catalog);

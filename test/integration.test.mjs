@@ -75,7 +75,10 @@ test("live inventory, Sheet snapshot, descriptions and full bake have identical 
     const catalog = JSON.parse(
       await readFile(join(dir, "releases", baked.release, "catalog.json")),
     );
-    assert.deepEqual(catalog.items, live.items);
+    assert.deepEqual(catalog.items.map(item => item.description
+      ? { ...item, description: { ...item.description, source: new URL(item.description.source, base).href } }
+      : item), live.items);
+    assert.equal(catalog.items[0].description.source, '/library/notes.json');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

@@ -151,6 +151,7 @@ test("bakes localize images and sidecar source snapshots retain their origin", a
       catalog.items[0].description.html,
       /src="https:\/\/e.test\/diagram.png/,
     );
+    assert.doesNotMatch(JSON.stringify(catalog), /https:\/\/e.test/);
     const previous = await readFile(join(dir, "current.json"), "utf8");
     await assert.rejects(
       bake(cfg, base + "vitrina/config.json", dir, {

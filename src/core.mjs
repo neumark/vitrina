@@ -1,4 +1,4 @@
-// Canonical paths, schema validation and composition ([VIT-2](../tickets/VIT-2.md)).
+// Canonical paths, schema validation and composition ([VIT-2](../tickets/VIT-2.md), [VIT-16](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-16.md)).
 import Ajv from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import configSchema from "../schemas/config.schema.json" with { type: "json" };
@@ -97,13 +97,36 @@ export function urlKey(input, base, library) {
   const decoded = decodeURIComponent(url.pathname.slice(root.pathname.length));
   return decoded ? key(decoded.replace(/\/$/, "")) : "/";
 }
+// Resolve same-origin paths only at the runtime transport boundary.
+export function resolveRuntimeConfig(config, configURL) {
+  checkConfig(config);
+  const resolved = {
+    ...config,
+    site: {
+      ...config.site,
+      url: config.site.basePath
+        ? new URL('index.html', new URL(config.site.basePath, configURL)).href
+        : config.site.url,
+    },
+    libraryUrl: new URL(config.libraryUrl, configURL).href,
+  };
+  return checkConfig(resolved);
+}
 export function checkConfig(config) {
   validate("config", config, "config");
-  const root = new URL(config.libraryUrl);
+  if (config.site.url) {
+    const site = new URL(config.site.url);
+    if (!['http:', 'https:'].includes(site.protocol) || site.username || site.password)
+      throw new Error('Invalid site URL');
+  }
+  const root = new URL(config.libraryUrl, "https://config.invalid/");
   if (
     !["http:", "https:"].includes(root.protocol) ||
     root.username ||
     root.password ||
+    config.libraryUrl.startsWith('//') ||
+    config.libraryUrl.split('/').some(part => part === '.' || part === '..') ||
+    config.site.basePath?.split('/').some(part => part === '.' || part === '..') ||
     !root.pathname.endsWith("/")
   )
     throw new Error("Invalid libraryUrl");

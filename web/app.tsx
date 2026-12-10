@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { loadCatalog } from '../src/catalog.mjs';
-import { checkConfig, fileURL } from '../src/core.mjs';
+import { resolveRuntimeConfig, fileURL } from '../src/core.mjs';
 import { sanitize } from '../src/descriptions.mjs';
 import { PAGE_SIZE, filterItems, itemHref, route, text, title } from '../src/ui-model.ts';
 import type { Catalog, Config, Item } from '../src/ui-model.ts';
@@ -74,7 +74,7 @@ function ItemView({ item, config, onStatus }: { item: Item | undefined; config: 
       catch { onStatus('Copy this page’s address to share the file.'); }
     }}>{copied ? 'Link copied' : 'Copy link'}</button></div>
     <div className="detail-grid"><section className="description">{item.description
-      ? <div dangerouslySetInnerHTML={{ __html: sanitize(item.description.html, item.description.source) }} />
+      ? <div dangerouslySetInnerHTML={{ __html: sanitize(item.description.html, new URL(item.description.source, location.origin).href) }} />
       : <p className="muted">No description yet.</p>}</section>
       {metadata.length > 0 && <aside><h2>File details</h2><dl>{metadata.map(([field, value]) => <React.Fragment key={field}><dt>{field}</dt><dd>{text(value)}</dd></React.Fragment>)}</dl></aside>}
     </div>
@@ -100,7 +100,7 @@ function App() {
       if (!current) {
         const response = await fetch(configURL);
         if (!response.ok) throw new Error(`Config: HTTP ${response.status}`);
-        current = checkConfig(await response.json()) as Config;
+        current = resolveRuntimeConfig(await response.json(), configURL) as Config;
         configRef.current = current;
         setConfig(current);
         document.title = current.site.name + ' · Vitrina';

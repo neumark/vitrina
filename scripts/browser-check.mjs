@@ -34,8 +34,9 @@ const server = createServer(async (req, res) => {
       res.end(JSON.stringify(descriptions));
     } else if (pathname === "/config.json") {
       const c = JSON.parse(await readFile(path, "utf8"));
-      c.libraryUrl = origin + "/";
-      c.site.url = origin + "/";
+      c.libraryUrl = '/';
+      delete c.site.url;
+      c.site.basePath = '/';
       res.end(JSON.stringify(c));
     } else res.end(await readFile(path));
   } catch {
@@ -46,7 +47,7 @@ let browser;
 try {
   await new Promise((ok, no) => {
     server.once("error", no);
-    server.listen(0, "127.0.0.1", ok);
+    server.listen(0, ok);
   });
   origin = "http://127.0.0.1:" + server.address().port;
   browser = await chromium.launch();
@@ -76,6 +77,11 @@ try {
   await page.getByRole('link', { name: 'All files' }).click();
   await page.locator('article').waitFor();
   assert.equal(await page.locator('article').count(), 1);
+  await page.unroute('**/files.json');
+  await page.goto(origin.replace('127.0.0.1', 'localhost'));
+  await page.getByRole('link', { name: 'A small beginning', exact: true }).click();
+  await page.locator('audio').waitFor();
+  assert.match(await page.locator('audio').getAttribute('src'), /^http:\/\/localhost:/);
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(
     await page.evaluate(

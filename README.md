@@ -60,6 +60,8 @@ npm run build -- --config config.json
 
 `check` validates config and the credential-file structure without making requests. `doctor` performs read-only source loading and reports errors and record counts. Neither command prints credentials. Source URLs in config must be reachable over HTTP(S); the local config file's directory does not change remote URL resolution. Relative source URLs resolve against `config.json` next to `site.url`.
 
+For a site reached through multiple hostnames, configure `site.basePath` (for example `/vitrina/`) and a same-origin `libraryUrl` path (for example `/`) instead of fixed hostnames. The browser resolves them against its current origin. Offline `doctor`, `snapshot` and `bake` need an explicit fetch origin, e.g. `--base-url https://YOUR-HOST/`; the baked catalog stores same-origin description and localized asset links as root-relative URLs so one release can serve both aliases. A deliberately external absolute `libraryUrl` remains external.
+
 The `--config` build writes the installation config to `dist/config.json` and removes the demo-only files. A build without `--config` installs the demo. Keep your media separate from this build output. Follow the runbook to place the app where it cannot mask an Apache listing.
 
 ## Choose membership explicitly

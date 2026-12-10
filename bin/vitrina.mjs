@@ -9,7 +9,7 @@ const [command, ...args] = process.argv.slice(2),
   options = { tags: [] };
 try {
   if (args.includes('--help') || command === 'help') {
-    console.log("Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload> --config config.json\nmetadata: --file PATH [--message TEXT] [--title TITLE] [--summary TEXT] [--tag TAG]... [--transcript PATH] [--analyze] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply]. Dry run by default; --apply transfers media and stages local OKF, not remote metadata.\nReview metadata before publishing. Text/PDF or supplied-transcript analysis sends attached content to the configured agent/model; --transcript does not transcribe video. Index/deploy commands are not implemented yet.");
+    console.log("Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload> --config config.json [--base-url URL for offline source fetching]\nmetadata: --file PATH [--message TEXT] [--title TITLE] [--summary TEXT] [--tag TAG]... [--transcript PATH] [--analyze] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply]. Dry run by default; --apply transfers media and stages local OKF, not remote metadata.\nReview metadata before publishing. Text/PDF or supplied-transcript analysis sends attached content to the configured agent/model; --transcript does not transcribe video. Index/deploy commands are not implemented yet.");
     process.exit(0);
   }
   for (let i = 0; i < args.length; i++) {
@@ -22,7 +22,7 @@ try {
       continue;
     }
     if (
-      !["--config", "--env", "--source", "--out", "--public-url", "--file", "--message", "--title", "--summary", "--transcript", "--proposal", "--directory"].includes(
+      !["--config", "--env", "--source", "--out", "--public-url", "--base-url", "--file", "--message", "--title", "--summary", "--transcript", "--proposal", "--directory"].includes(
         args[i],
       ) ||
       !args[i + 1]
@@ -64,6 +64,7 @@ try {
     const { config, configURL, fetcher } = await readInstallation(
       options.config || "config.json",
       options.env,
+      options['base-url'] || (command === 'check' ? 'https://offline.invalid/' : undefined),
     );
     if (command === "check")
       console.log(
