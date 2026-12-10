@@ -1,4 +1,4 @@
-// Plans local-first uploads; publication is explicit ([VIT-23](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-23.md)).
+// Plans local-first uploads; publication is explicit ([VIT-23](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-23.md), [VIT-15](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-15.md)).
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
@@ -22,6 +22,12 @@ export function destination(file, directory, config) {
   if (!directory?.startsWith('/') || /[\\\x00-\x1f]/.test(directory)) throw new Error('Destination must be an absolute library directory');
   const path = key(directory.replace(/\/$/, '') + '/' + basename(file));
   if (path.split('/').slice(1).some(part => part.startsWith('.')) || !eligible(path, config)) throw new Error('Excluded or unsupported destination');
+  const policy = config.operator?.organization;
+  if (policy) {
+    const folders = path.split('/').slice(1, -1);
+    if (!policy.roots.includes(folders[0]) || folders.length > (policy.maxDepth || 3))
+      throw new Error('Destination violates instance organization policy');
+  }
   return path;
 }
 

@@ -12,7 +12,7 @@ async function fixture() {
   const storage = join(dir, 'storage');
   await mkdir(storage);
   const config = JSON.parse(await readFile(join(root, 'examples/demo/config.json'), 'utf8'));
-  config.operator = { storage: { type: 'local', root: 'storage' } };
+  config.operator = { storage: { type: 'local', root: 'storage' }, organization: { roots: ['family-events'], maxDepth: 2 } };
   await writeFile(join(dir, 'config.json'), JSON.stringify(config));
   const file = join(dir, 'hello world.mp4'), transcript = join(dir, 'transcript.txt');
   await writeFile(file, 'synthetic video');
@@ -29,7 +29,7 @@ test('upload dry run maps exact media and local OKF paths without writing', asyn
   assert.deepEqual(plan.edits.map(e => e.path), [plan.path + '.md', '/family-events/reunion/index.md', '/family-events/index.md', '/index.md']);
   await assert.rejects(readFile(join(storage, 'family-events/reunion/hello world.mp4')));
   await assert.rejects(readFile(join(dir, 'library/index.md')));
-  for (const path of ['/../private', '/vitrina', '/family-events/..', '/.hidden'])
+  for (const path of ['/../private', '/vitrina', '/family-events/..', '/.hidden', '/videos/2026', '/family-events/a/b'])
     assert.throws(() => destination(plan.source, path, config));
 });
 

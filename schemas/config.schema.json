@@ -399,6 +399,15 @@
             { "type": "object", "properties": { "type": { "const": "local" }, "root": { "type": "string", "minLength": 1 } }, "required": ["type", "root"], "additionalProperties": false },
             { "type": "object", "properties": { "type": { "const": "rsync" }, "remote": { "type": "string", "minLength": 1 }, "sshPort": { "type": "integer", "minimum": 1, "maximum": 65535 } }, "required": ["type", "remote", "sshPort"], "additionalProperties": false }
           ]
+        },
+        "organization": {
+          "type": "object",
+          "properties": {
+            "roots": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[^./][^/]*$" } },
+            "maxDepth": { "type": "integer", "minimum": 1, "maximum": 8 }
+          },
+          "required": ["roots"],
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

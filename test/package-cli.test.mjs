@@ -23,7 +23,9 @@ test('CLI builds an external instance using only package assets', async () => {
   const fixture = await mkdtemp(join(tmpdir(), 'vitrina-instance-'));
   const config = JSON.parse(await readFile(join(root, 'examples/demo/config.json')));
   config.operator = { storage: { type: 'local', root: '/Volumes/private-operator-mount' } };
+  config.metadataSchema = 'family-metadata.schema.json';
   await writeFile(join(fixture, 'config.json'), JSON.stringify(config));
+  await writeFile(join(fixture, 'family-metadata.schema.json'), JSON.stringify({ type: 'object' }));
   const output = execFileSync(process.execPath, [join(root, 'bin/vitrina.mjs'), 'build', '--config', 'config.json', '--out', 'dist'], {
     cwd: fixture, encoding: 'utf8', timeout: 30000,
   });
@@ -31,4 +33,5 @@ test('CLI builds an external instance using only package assets', async () => {
   assert.match(await readFile(join(fixture, 'dist/app.js'), 'utf8'), /Vitrina/);
   assert.match(await readFile(join(fixture, 'dist/config.json'), 'utf8'), /Vitrina demo/);
   assert.doesNotMatch(await readFile(join(fixture, 'dist/config.json'), 'utf8'), /operator|private-operator-mount/);
+  assert.deepEqual(JSON.parse(await readFile(join(fixture, 'dist/family-metadata.schema.json'), 'utf8')), { type: 'object' });
 });

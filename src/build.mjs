@@ -1,7 +1,7 @@
 // Builds an installation using package-owned assets ([VIT-8](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-8.md)).
 import { build } from 'esbuild';
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { resolve, join } from 'node:path';
+import { cp, mkdir, readFile, rm, writeFile, lstat, realpath } from 'node:fs/promises';
+import { resolve, join, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkConfig } from './core.mjs';
 
@@ -30,6 +30,19 @@ export async function buildInstallation({ configPath, out = 'dist' } = {}) {
     // Keep instance operator settings out of browser artifacts ([VIT-23](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-23.md)).
     const { operator, ...browserConfig } = config;
     await writeFile(join(output, 'config.json'), JSON.stringify(browserConfig, null, 2) + '\n');
+    if (typeof config.metadataSchema === 'string' && !/^[a-z][a-z0-9+.-]*:/i.test(config.metadataSchema)) {
+      const instance = resolve(dirname(configPath));
+      const source = resolve(instance, config.metadataSchema);
+      const name = relative(instance, source);
+      if (!name || name.startsWith('..' + sep) || name === '..' || name.split(sep).some(part => part.startsWith('.')) || !name.endsWith('.json'))
+        throw new Error('Unsafe instance metadata schema path');
+      const info = await lstat(source);
+      if (!info.isFile() || info.isSymbolicLink() || info.size > 1024 * 1024 || !(await realpath(source)).startsWith(await realpath(instance) + sep))
+        throw new Error('Unsafe instance metadata schema');
+      const target = join(output, name);
+      await mkdir(dirname(target), { recursive: true });
+      await cp(source, target);
+    }
   } else {
     await cp(asset('../examples/demo'), output, { recursive: true });
   }

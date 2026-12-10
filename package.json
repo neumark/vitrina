@@ -20,7 +20,8 @@
     "./node-tools": "./src/node-tools.mjs",
     "./build": "./src/build.mjs",
     "./metadata": "./src/metadata.mjs",
-    "./upload": "./src/upload.mjs"
+    "./upload": "./src/upload.mjs",
+    "./suggestions": "./src/suggestions.mjs"
   },
   "files": [
     "bin/",
