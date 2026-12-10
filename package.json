@@ -23,7 +23,9 @@
     "./upload": "./src/upload.mjs",
     "./suggestions": "./src/suggestions.mjs",
     "./indexer": "./src/indexer.mjs",
-    "./deploy": "./src/deploy.mjs"
+    "./deploy": "./src/deploy.mjs",
+    "./operator": "./src/operator.mjs",
+    "./okf-publisher": "./src/okf-publisher.mjs"
   },
   "files": [
     "bin/",

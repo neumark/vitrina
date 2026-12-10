@@ -11,11 +11,11 @@ const [command, ...args] = process.argv.slice(2),
   options = { tags: [] };
 try {
   if (args.includes('--help') || command === 'help') {
-    console.log("Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload|index|deploy> --config config.json [--base-url URL] [--operator-config PATH for operator commands]\nmetadata: --file PATH [--message TEXT] [--title TITLE] [--summary TEXT] [--tag TAG]... [--transcript PATH] [--analyze|--no-agent] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply]. Dry run by default; --apply transfers media and stages local OKF, not remote metadata.\nindex: [--out dist/data] [--dry-run]. Inventories physical storage and builds local release assets only.\ndeploy: [--out dist] [--app-path /vitrina/] [--apply]. Dry run by default; --apply stages immutable app/data only and does NOT activate the live site.\nOperator commands read ignored .vitrina/operator.json when present, or an explicit --operator-config file. Review metadata before publishing; --transcript does not transcribe video.");
+    console.log("Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload|index|deploy> --config config.json [--base-url URL] [--operator-config PATH for operator commands]\nmetadata: --file PATH [--message TEXT] [--title TITLE] [--summary TEXT] [--tag TAG]... [--transcript PATH] [--analyze|--no-agent] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply]. Dry run by default; --apply transfers media and stages local OKF, not remote metadata.\nindex: [--out dist/data] [--dry-run]. Inventories physical storage and builds local release assets only.\ndeploy: [--out dist] [--app-path /vitrina/] [--apply] [--activate]. Dry run by default; --apply stages immutable assets, and --apply --activate also switches the live entry point last.\nOperator commands read ignored .vitrina/operator.json when present, or an explicit --operator-config file. Review metadata before publishing; --transcript does not transcribe video.");
     process.exit(0);
   }
   for (let i = 0; i < args.length; i++) {
-    if (["--allow-degraded", "--analyze", "--no-agent", "--apply", "--dry-run"].includes(args[i])) {
+    if (["--allow-degraded", "--analyze", "--no-agent", "--apply", "--dry-run", "--activate"].includes(args[i])) {
       options[args[i].slice(2)] = true;
       continue;
     }
@@ -34,7 +34,7 @@ try {
   }
   if (!["check", "doctor", "snapshot", "bake", "build", "metadata", "upload", "index", "deploy"].includes(command)) {
     console.log(
-      "Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload|index|deploy> --config config.json\nmetadata: --file PATH [--message TEXT] [--tag TAG]... [--transcript PATH] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply] (media and local OKF staging)\nindex: [--out dist/data] [--dry-run] (local release)\ndeploy: [--out dist] [--app-path /vitrina/] [--apply] (immutable staging only; no live activation)",
+      "Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload|index|deploy> --config config.json\nmetadata: --file PATH [--message TEXT] [--tag TAG]... [--transcript PATH] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply] (media and local OKF staging)\nindex: [--out dist/data] [--dry-run] (local release)\ndeploy: [--out dist] [--app-path /vitrina/] [--apply] [--activate] (stage immutable assets; activation requires explicit flags)",
     );
     process.exitCode = command && command !== 'help' ? 1 : 0;
   } else if (command === 'build') {
@@ -69,7 +69,7 @@ try {
   } else if (command === 'deploy') {
     if (options.source || options.env || options['public-url'] || options['base-url'] || options.file || options.proposal || options.directory || options.tags.length || options.analyze || options['no-agent'] || (options.apply && options['dry-run']))
       throw new Error('Unsupported deploy option');
-    console.log(JSON.stringify({ ok: true, ...(await deploy(options.config || 'config.json', options.out || 'dist', { appPath: options['app-path'], apply: Boolean(options.apply), operatorConfig: options['operator-config'] })) }));
+    console.log(JSON.stringify({ ok: true, ...(await deploy(options.config || 'config.json', options.out || 'dist', { appPath: options['app-path'], apply: Boolean(options.apply), activate: Boolean(options.activate), operatorConfig: options['operator-config'] })) }));
   } else {
     const { config, configURL, fetcher } = await readInstallation(
       options.config || "config.json",

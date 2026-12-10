@@ -1,13 +1,14 @@
-// Stages immutable app/data releases without activating a live site ([VIT-25](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-25.md)).
+// Stages immutable releases and explicitly switches the entry last ([VIT-25](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-25.md)).
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { readFile, lstat, realpath, mkdir, copyFile, link, unlink, mkdtemp, rm } from 'node:fs/promises';
+import { readFile, writeFile, rename, lstat, realpath, mkdir, copyFile, link, unlink, mkdtemp, rm } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { validate } from './core.mjs';
 import { catalogFingerprint } from './suggestions.mjs';
 import { loadOperatorConfig } from './operator.mjs';
+import { planOKF, applyOKF } from './okf-publisher.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
@@ -38,6 +39,7 @@ export async function planDeploy(configPath = 'config.json', distPath = 'dist', 
   if (!distInfo.isDirectory() || distInfo.isSymbolicLink()) throw new Error('Unsafe dist root');
   const publicConfig = JSON.parse(await readFile(join(dist, 'config.json'), 'utf8'));
   if (publicConfig.operator) throw new Error('Operator settings in browser config');
+  if (config.site.basePath && publicConfig.site?.basePath !== config.site.basePath) throw new Error('Staged app base path differs from instance config');
   const pointer = JSON.parse(await readFile(join(dist, 'data/current.json'), 'utf8'));
   if (pointer.version !== 1) throw new Error('Invalid local catalog pointer');
   if (config.fullText?.transcripts && !pointer.fullTextUrl) throw new Error('Transcript search release is missing');
@@ -65,20 +67,35 @@ export async function planDeploy(configPath = 'config.json', distPath = 'dist', 
     try { if (db.prepare('SELECT value FROM meta WHERE key=?').get('catalog_hash')?.value !== hash) throw new Error('Full-text database does not match catalog'); }
     finally { db.close(); }
   }
+  const prefix = base.replace(/\/$/, '');
+  const pinnedPointer = Buffer.from(JSON.stringify({ version: 1,
+    catalogUrl: 'catalog.json', suggestionsUrl: 'suggestions.json', browseUrl: 'browse.json',
+    ...(pointer.fullTextUrl ? { fullTextUrl: 'fulltext.sqlite' } : {}),
+  }, null, 2) + '\n');
+  data.push({ name: `releases/${dataId}/current.json`, file: null, bytes: pinnedPointer, digest: sha(pinnedPointer) });
   const appNames = ['app.js', 'fulltext-worker.js', 'sqlite3.wasm', 'sqlite3.LICENSE.md', 'style.css', 'config.json', ...schemas];
   if (typeof config.metadataSchema === 'string' && !/^[a-z][a-z0-9+.-]*:/i.test(config.metadataSchema)) appNames.push(safePath(config.metadataSchema));
   appNames.push('index.html');
   const app = [];
-  for (const name of [...new Set(appNames)]) app.push(await asset(dist, name));
+  for (const name of [...new Set(appNames)]) {
+    const item = await asset(dist, name);
+    if (name === 'config.json') {
+      item.bytes = Buffer.from(JSON.stringify({ ...publicConfig, catalogUrl: `${prefix}/data/releases/${dataId}/current.json` }, null, 2) + '\n');
+      item.digest = sha(item.bytes);
+      item.file = null;
+    }
+    app.push(item);
+  }
   const appHash = createHash('sha256');
   for (const item of app) appHash.update(item.name + '\0' + item.digest + '\n');
   const appId = appHash.digest('hex').slice(0, 24);
-  const prefix = base.replace(/\/$/, '');
   const entries = [
     ...data.map(item => ({ ...item, remote: `${prefix}/data/${item.name}` })),
     ...app.map(item => ({ ...item, remote: `${prefix}/releases/${appId}/${item.name}` })),
   ];
-  return { appId, dataId, catalogHash: hash, entries, storage: storage.type === 'local' ? { ...storage, root: resolve(instance, storage.root) } : storage, activated: false };
+  const entryPoint = `${prefix}/index.html`;
+  const bootstrap = Buffer.from(`<!doctype html><meta charset="utf-8"><title>Vitrina</title><script>location.replace(new URL('releases/${appId}/index.html'+location.search+location.hash,location.href))</script><noscript><a href="releases/${appId}/index.html">Open Vitrina</a></noscript>\n`);
+  return { appId, dataId, catalogHash: hash, entries, entryPoint, bootstrap, hostNeutral: Boolean(config.site.basePath), configuredBase: config.site.basePath, storage: storage.type === 'local' ? { ...storage, root: resolve(instance, storage.root) } : storage, activated: false };
 }
 
 function run(command, args) {
@@ -95,6 +112,14 @@ function run(command, args) {
 export function deployTransport(storage) {
   if (storage.type === 'local') {
     const root = resolve(storage.root);
+    async function safeDirectory(path) {
+      let directory = root;
+      for (const part of path.slice(1).split('/').slice(0, -1)) {
+        directory = join(directory, part);
+        try { const info = await lstat(directory); if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Unsafe storage directory'); }
+        catch (error) { if (error.code === 'ENOENT') await mkdir(directory); else throw error; }
+      }
+    }
     return {
       async read(path) {
         const info = await lstat(root);
@@ -105,16 +130,19 @@ export function deployTransport(storage) {
       },
       async writeImmutable(path, source) {
         const target = join(root, path.slice(1));
-        let directory = root;
-        for (const part of path.slice(1).split('/').slice(0, -1)) {
-          directory = join(directory, part);
-          try { const info = await lstat(directory); if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Unsafe storage directory'); }
-          catch (error) { if (error.code === 'ENOENT') await mkdir(directory); else throw error; }
-        }
+        await safeDirectory(path);
         const temp = target + '.' + process.pid + '.uploading';
-        await copyFile(source, temp, constants.COPYFILE_EXCL);
+        if (Buffer.isBuffer(source)) await writeFile(temp, source, { flag: 'wx' });
+        else await copyFile(source, temp, constants.COPYFILE_EXCL);
         try { await link(temp, target); } finally { await unlink(temp); }
       },
+      async writeMutable(path, bytes) {
+        const target = join(root, path.slice(1)), temp = target + '.' + process.pid + '.uploading';
+        await safeDirectory(path);
+        await writeFile(temp, bytes, { flag: 'wx' });
+        try { await rename(temp, target); } finally { await rm(temp, { force: true }); }
+      },
+      async removeOwned(path) { await unlink(join(root, path.slice(1))); },
     };
   }
   const [host, base, extra] = storage.remote.split(':');
@@ -133,31 +161,73 @@ export function deployTransport(storage) {
     },
     async writeImmutable(path, source) {
       await run('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-p', String(storage.sshPort), host, 'mkdir -p ' + quote(base.replace(/\/$/, '') + dirname(path))]);
-      await run('rsync', ['-rlt', '--ignore-existing', '-e', ssh, '--', source, remote(path)]);
+      const work = Buffer.isBuffer(source) ? await mkdtemp(join(tmpdir(), 'vitrina-deploy-write-')) : null;
+      try {
+        const file = work ? join(work, 'asset') : source;
+        if (work) await writeFile(file, source);
+        await run('rsync', ['-rlt', '--ignore-existing', '-e', ssh, '--', file, remote(path)]);
+      } finally { if (work) await rm(work, { recursive: true, force: true }); }
+    },
+    async writeMutable(path, bytes) {
+      await run('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-p', String(storage.sshPort), host, 'mkdir -p ' + quote(base.replace(/\/$/, '') + dirname(path))]);
+      const work = await mkdtemp(join(tmpdir(), 'vitrina-deploy-pointer-'));
+      try {
+        const file = join(work, 'index.html');
+        await writeFile(file, bytes);
+        await run('rsync', ['-rlt', '-e', ssh, '--', file, remote(path)]);
+      } finally { await rm(work, { recursive: true, force: true }); }
+    },
+    async removeOwned(path) {
+      await run('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-p', String(storage.sshPort), host, 'rm ' + quote(base.replace(/\/$/, '') + path)]);
     },
   };
 }
 
 export async function deploy(configPath, distPath, options = {}) {
   const plan = await planDeploy(configPath, distPath, options), remote = options.remote || deployTransport(plan.storage);
+  if (options.activate && !plan.hostNeutral) throw new Error('Live activation requires host-neutral site.basePath');
+  if (options.activate && options.appPath && options.appPath !== plan.configuredBase) throw new Error('Live activation path differs from site.basePath');
   const changes = [];
   for (const item of plan.entries) {
     const before = await remote.read(item.remote);
     if (before && sha(before) !== item.digest) throw new Error('Immutable remote release conflict: ' + item.remote);
     changes.push({ ...item, present: Boolean(before) });
   }
-  if (!options.apply) return { dryRun: true, appId: plan.appId, dataId: plan.dataId, paths: changes.filter(item => !item.present).map(item => item.remote), activated: false };
+  const previous = options.activate ? await remote.read(plan.entryPoint) : undefined;
+  const instance = dirname(resolve(configPath));
+  const okf = options.activate ? await planOKF(instance, remote, options.okfNames) : null;
+  if (!options.apply) return { dryRun: true, appId: plan.appId, dataId: plan.dataId, paths: changes.filter(item => !item.present).map(item => item.remote), ...(options.activate ? { entryPoint: plan.entryPoint, okfPaths: okf.changes.filter(item => item.changed).map(item => item.path) } : {}), activated: false };
   const staged = [];
   for (const item of changes) {
-    if (sha(await readFile(item.file)) !== item.digest) throw new Error('Local release asset changed: ' + item.name);
+    if (sha(item.file ? await readFile(item.file) : item.bytes) !== item.digest) throw new Error('Local release asset changed: ' + item.name);
     const current = await remote.read(item.remote);
     if (current && sha(current) !== item.digest) throw new Error('Concurrent remote release conflict: ' + item.remote);
     if (!current) {
-      await remote.writeImmutable(item.remote, item.file);
+      await remote.writeImmutable(item.remote, item.file || item.bytes);
       const verified = await remote.read(item.remote);
       if (!verified || sha(verified) !== item.digest) throw new Error('Release verification failed: ' + item.remote);
       staged.push(item.remote);
     }
   }
-  return { appId: plan.appId, dataId: plan.dataId, staged, activated: false };
+  if (!options.activate) return { appId: plan.appId, dataId: plan.dataId, staged, activated: false };
+  const publishedOKF = await applyOKF(instance, remote, options.okfNames);
+  const current = await remote.read(plan.entryPoint);
+  const same = (a, b) => a === null || b === null ? a === b : Buffer.from(a).equals(Buffer.from(b));
+  if (!same(current, previous)) throw new Error('Live entry point changed concurrently; immutable assets remain staged');
+  try {
+    await remote.writeMutable(plan.entryPoint, plan.bootstrap);
+    if (!same(await remote.read(plan.entryPoint), plan.bootstrap)) throw new Error('Entry-point verification failed');
+  } catch (error) {
+    try {
+      const observed = await remote.read(plan.entryPoint);
+      if (!same(observed, previous)) {
+        if (!same(observed, plan.bootstrap)) throw new Error('Unrecognized concurrent entry-point change');
+        if (previous === null) await remote.removeOwned(plan.entryPoint);
+        else await remote.writeMutable(plan.entryPoint, previous);
+      }
+      if (!same(await remote.read(plan.entryPoint), previous)) throw new Error('Rollback verification failed');
+    } catch { throw new Error('Activation and rollback failed; inspect only ' + plan.entryPoint); }
+    throw new Error('Activation failed and previous entry point was restored: ' + error.message);
+  }
+  return { appId: plan.appId, dataId: plan.dataId, staged, publishedOKF: publishedOKF.published, entryPoint: plan.entryPoint, activated: true };
 }

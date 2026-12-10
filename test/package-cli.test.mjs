@@ -22,6 +22,9 @@ test('npm package includes executable and browser build assets', () => {
 test('CLI builds an external instance using only package assets', async () => {
   const fixture = await mkdtemp(join(tmpdir(), 'vitrina-instance-'));
   const config = JSON.parse(await readFile(join(root, 'examples/demo/config.json')));
+  delete config.site.url;
+  config.site.basePath = '/vitrina/';
+  config.libraryUrl = '/';
   config.operator = { storage: { type: 'local', root: 'storage' }, agentHarness: { protocol: 'json-stdio', command: ['/Volumes/private-operator-mount/run'] } };
   config.metadataSchema = 'family-metadata.schema.json';
   await writeFile(join(fixture, 'config.json'), JSON.stringify(config));
@@ -51,11 +54,17 @@ test('CLI builds an external instance using only package assets', async () => {
   await mkdir(join(fixture, 'library'));
   await writeFile(join(fixture, 'storage/welcome.wav'), 'synthetic audio');
   await writeFile(join(fixture, 'library/index.md'), '---\nokf_version: "0.3"\ntitle: Demo\n---\n\n- [Welcome](welcome.wav)\n');
+  execFileSync('git', ['init', '-q'], { cwd: fixture });
+  execFileSync('git', ['add', 'library'], { cwd: fixture });
   const index = JSON.parse(execFileSync(process.execPath, [join(root, 'bin/vitrina.mjs'), 'index', '--config', 'config.json', '--out', 'dist/data'], { cwd: fixture, encoding: 'utf8', timeout: 30000 }));
   assert.equal(index.items, 1);
   assert.match(await readFile(join(fixture, 'dist/data/current.json'), 'utf8'), /browseUrl/);
-  const deploy = JSON.parse(execFileSync(process.execPath, [join(root, 'bin/vitrina.mjs'), 'deploy', '--config', 'config.json', '--out', 'dist', '--app-path', '/vitrina/'], { cwd: fixture, encoding: 'utf8', timeout: 30000 }));
+  const deploy = JSON.parse(execFileSync(process.execPath, [join(root, 'bin/vitrina.mjs'), 'deploy', '--config', 'config.json', '--out', 'dist'], { cwd: fixture, encoding: 'utf8', timeout: 30000 }));
   assert.equal(deploy.dryRun, true);
   assert.equal(deploy.activated, false);
   assert.ok(deploy.paths.some(path => path.endsWith('/catalog.json')));
+  const active = JSON.parse(execFileSync(process.execPath, [join(root, 'bin/vitrina.mjs'), 'deploy', '--config', 'config.json', '--out', 'dist', '--apply', '--activate'], { cwd: fixture, encoding: 'utf8', timeout: 30000 }));
+  assert.equal(active.activated, true);
+  assert.match(await readFile(join(fixture, 'storage/vitrina/index.html'), 'utf8'), new RegExp(active.appId));
+  assert.match(await readFile(join(fixture, 'storage/index.md'), 'utf8'), /Welcome/);
 });

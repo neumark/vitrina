@@ -1,5 +1,5 @@
 // Builds a complete, local release from physical inventory plus Git-owned OKF ([VIT-24](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-24.md)).
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile, readdir, lstat, realpath, mkdir, rm } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -72,6 +72,11 @@ export async function buildIndex(configPath = 'config.json', out = 'dist/data', 
   const files = await physicalInventory(original, instance);
   const library = join(instance, 'library'), info = await lstat(library);
   if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Unsafe OKF library root');
+  try {
+    await lstat(join(instance, '.git'));
+    const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard', '-z', '--', 'library'], { cwd: instance }).toString().split('\0').filter(name => name.endsWith('.md'));
+    if (untracked.length) throw new Error('Stage/review untracked OKF before indexing: ' + untracked.join(', '));
+  } catch (error) { if (error.code !== 'ENOENT') throw error; }
   const realLibrary = await realpath(library);
   const metadataSchema = typeof original.metadataSchema === 'string'
     ? JSON.parse(await readFile(resolve(instance, original.metadataSchema), 'utf8'))

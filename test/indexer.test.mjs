@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, symlink } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { buildIndex, parseRsyncListing } from '../src/indexer.mjs';
@@ -70,4 +71,14 @@ test('rsync listing parser preserves encoded-looking literal names and rejects p
   assert.deepEqual(parseRsyncListing(listing), ['/family/árvíz 100%.mp4']);
   assert.throws(() => parseRsyncListing('<html>login</html>'), /Unrecognized/);
   assert.throws(() => parseRsyncListing('lrwxrwxrwx            1 2026/12/10 08:02:01 family/link.mp4'), /Symlink/);
+});
+
+test('a Git instance rejects untracked OKF that deploy would not publish', async () => {
+  const { root } = await fixture();
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  execFileSync('git', ['add', 'library'], { cwd: root });
+  await writeFile(join(root, 'library/family/new.md'), '# New unreviewed note\n');
+  await assert.rejects(buildIndex(join(root, 'config.json'), join(root, 'dist/data'), { dryRun: true }), /untracked OKF/);
+  execFileSync('git', ['add', 'library/family/new.md'], { cwd: root });
+  assert.equal((await buildIndex(join(root, 'config.json'), join(root, 'dist/data'), { dryRun: true })).items, 2);
 });
