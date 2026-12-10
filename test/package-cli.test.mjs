@@ -21,11 +21,14 @@ test('npm package includes executable and browser build assets', () => {
 
 test('CLI builds an external instance using only package assets', async () => {
   const fixture = await mkdtemp(join(tmpdir(), 'vitrina-instance-'));
-  await writeFile(join(fixture, 'config.json'), await readFile(join(root, 'examples/demo/config.json')));
+  const config = JSON.parse(await readFile(join(root, 'examples/demo/config.json')));
+  config.operator = { storage: { type: 'local', root: '/Volumes/private-operator-mount' } };
+  await writeFile(join(fixture, 'config.json'), JSON.stringify(config));
   const output = execFileSync(process.execPath, [join(root, 'bin/vitrina.mjs'), 'build', '--config', 'config.json', '--out', 'dist'], {
     cwd: fixture, encoding: 'utf8', timeout: 30000,
   });
   assert.equal(JSON.parse(output).configured, true);
   assert.match(await readFile(join(fixture, 'dist/app.js'), 'utf8'), /Vitrina/);
   assert.match(await readFile(join(fixture, 'dist/config.json'), 'utf8'), /Vitrina demo/);
+  assert.doesNotMatch(await readFile(join(fixture, 'dist/config.json'), 'utf8'), /operator|private-operator-mount/);
 });

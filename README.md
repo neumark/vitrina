@@ -25,7 +25,7 @@ npx --no-install vitrina check --config config.json
 npx --no-install vitrina build --config config.json --out dist
 ```
 
-`build` resolves application assets from the installed package and the config/output paths from the instance directory. The CLI also provides read-only `doctor`, `snapshot` and local `bake`. `upload`, `index` and `deploy` are specified but **not yet implemented**; do not rely on this CLI to publish files or app assets. Pin a commit that actually contains the packaged CLI; an uncommitted local checkout is not an installable release.
+`build` resolves application assets from the installed package and the config/output paths from the instance directory. The CLI also provides read-only `doctor`, `snapshot` and local `bake`. `index` and `deploy` are specified but **not yet implemented**; do not rely on this CLI to publish app assets. Pin a commit that actually contains the packaged CLI; an uncommitted local checkout is not an installable release.
 
 `metadata` prepares a reviewable proposal without uploading anything:
 
@@ -35,7 +35,16 @@ npx --no-install vitrina metadata --config config.json --file '/path/letter.pdf'
 npx --no-install vitrina metadata --config config.json --file '/path/clip.mp4' --transcript '/path/clip.txt'
 ```
 
-Images/videos use only filename and explicit flags by default; they do not infer dates or contents. Text documents/PDFs and videos with a **supplied** transcript invoke an agent harness. The default is OpenCode V2 `opencode run --agent plan --format json`; it may send attached content to your configured model provider. A transcript path does not generate a transcript. Configure a different harness in instance `config.json` with `operator.agentHarness`, for example `{"command":["my-metadata-adapter"],"protocol":"json-stdio","timeoutMs":120000}`. The custom adapter receives `{file,prompt}` JSON on stdin and must return only `{title?,summary?,tags?}` JSON on stdout; OpenCode's JSON event stream is parsed separately. Commands use argv execution without a shell, but a configured agent may still have its own tools/permissions and can see files in its working directory: deny access to `.env` and restrict its tools in the harness configuration. Review factual claims before writing sidecars; Storage Box credential environment variables are stripped from the child process.
+Images/videos use only filename and explicit flags by default; they do not infer dates or contents. Text documents/PDFs and videos with a **supplied** transcript invoke an agent harness. The default is OpenCode V2 `opencode run --agent plan --format json`; it may send attached content to your configured model provider. A transcript path does not generate a transcript. Configure a different harness in instance `config.json` with `operator.agentHarness`, for example `{"command":["my-metadata-adapter"],"protocol":"json-stdio","timeoutMs":120000}`. The custom adapter receives `{file,prompt}` JSON on stdin and must return only `{title?,summary?,tags?}` JSON on stdout; OpenCode's JSON event stream is parsed separately. Commands use argv execution without a shell and the child starts in an empty temporary working directory, but an agent may still have tools that access other paths: deny access to `.env` and restrict its permissions. Review factual claims before writing sidecars; Storage Box credential environment variables are stripped from the child process.
+
+After reviewing the proposal, preview and explicitly apply an upload:
+
+```sh
+npx --no-install vitrina upload --config config.json --proposal .vitrina/proposal.json --directory /family-events/reunion
+npx --no-install vitrina upload --config config.json --proposal .vitrina/proposal.json --directory /family-events/reunion --apply
+```
+
+`operator.storage` in the instance config supplies the transport, e.g. `{"type":"rsync","remote":"storagebox:neumark-family","sshPort":23}` or a local test/mounted root `{"type":"local","root":"/path/to/storage"}`. Dry-run makes no writes; apply verifies the media and stages sidecar/ancestor OKF edits under the instance's `library/`. It **does not publish the Markdown or refresh a catalog**; those steps require the pending index/deploy work. A conflicting media destination or handwritten concept stops the operation. The local transport requires atomic hard-link support and fails otherwise. Never use a mounted box as a required family viewing path.
 
 ## Set up your library
 

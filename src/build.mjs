@@ -27,7 +27,9 @@ export async function buildInstallation({ configPath, out = 'dist' } = {}) {
   if (config) {
     for (const name of ['welcome.wav', 'files.json', 'descriptions.json'])
       await rm(join(output, name), { force: true });
-    await writeFile(join(output, 'config.json'), JSON.stringify(config, null, 2) + '\n');
+    // Keep instance operator settings out of browser artifacts ([VIT-23](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-23.md)).
+    const { operator, ...browserConfig } = config;
+    await writeFile(join(output, 'config.json'), JSON.stringify(browserConfig, null, 2) + '\n');
   } else {
     await cp(asset('../examples/demo'), output, { recursive: true });
   }

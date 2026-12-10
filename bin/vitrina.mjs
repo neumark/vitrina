@@ -4,15 +4,16 @@ import { readInstallation, snapshot, bake } from "../src/node-tools.mjs";
 import { loadCatalog } from "../src/catalog.mjs";
 import { buildInstallation } from '../src/build.mjs';
 import { generateMetadata } from '../src/metadata.mjs';
+import { planUpload, applyUpload } from '../src/upload.mjs';
 const [command, ...args] = process.argv.slice(2),
   options = { tags: [] };
 try {
   if (args.includes('--help') || command === 'help') {
-    console.log("Usage: vitrina <check|doctor|snapshot|bake|build|metadata> --config config.json\nmetadata: --file PATH [--message TEXT] [--title TITLE] [--summary TEXT] [--tag TAG]... [--transcript PATH] [--analyze] [--out PATH]\nMetadata only prepares a proposal: review it before publishing. Text/PDF or supplied-transcript analysis sends the attached content to the configured agent/model; --transcript does not transcribe video. No upload or deployment command is implemented yet.");
+    console.log("Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload> --config config.json\nmetadata: --file PATH [--message TEXT] [--title TITLE] [--summary TEXT] [--tag TAG]... [--transcript PATH] [--analyze] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply]. Dry run by default; --apply transfers media and stages local OKF, not remote metadata.\nReview metadata before publishing. Text/PDF or supplied-transcript analysis sends attached content to the configured agent/model; --transcript does not transcribe video. Index/deploy commands are not implemented yet.");
     process.exit(0);
   }
   for (let i = 0; i < args.length; i++) {
-    if (["--allow-degraded", "--analyze"].includes(args[i])) {
+    if (["--allow-degraded", "--analyze", "--apply"].includes(args[i])) {
       options[args[i].slice(2)] = true;
       continue;
     }
@@ -21,7 +22,7 @@ try {
       continue;
     }
     if (
-      !["--config", "--env", "--source", "--out", "--public-url", "--file", "--message", "--title", "--summary", "--transcript"].includes(
+      !["--config", "--env", "--source", "--out", "--public-url", "--file", "--message", "--title", "--summary", "--transcript", "--proposal", "--directory"].includes(
         args[i],
       ) ||
       !args[i + 1]
@@ -29,9 +30,9 @@ try {
       throw new Error("Invalid arguments");
     options[args[i].slice(2)] = args[++i];
   }
-  if (!["check", "doctor", "snapshot", "bake", "build", "metadata"].includes(command)) {
+  if (!["check", "doctor", "snapshot", "bake", "build", "metadata", "upload"].includes(command)) {
     console.log(
-      "Usage: vitrina <check|doctor|snapshot|bake|build|metadata> --config config.json [--env .env] [--source ID] [--out PATH] [--public-url URL] [--allow-degraded]\nmetadata: --file PATH [--message TEXT] [--title TITLE] [--summary TEXT] [--tag TAG]... [--transcript PATH] [--analyze] [--out PATH]",
+      "Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload> --config config.json\nmetadata: --file PATH [--message TEXT] [--tag TAG]... [--transcript PATH] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply] (dry run by default; --apply transfers media and stages local OKF only)",
     );
     process.exitCode = command && command !== 'help' ? 1 : 0;
   } else if (command === 'build') {
@@ -50,6 +51,15 @@ try {
       tags: options.tags, transcript: options.transcript, analyze: options.analyze,
       out: options.out,
     })) }));
+  } else if (command === 'upload') {
+    if (!options.proposal || !options.directory || options.source || options.env || options['public-url'] || options.allowDegraded || options.out || options.tags.length || options.analyze)
+      throw new Error('upload requires --proposal and --directory');
+    const input = { configPath: options.config || 'config.json', proposalPath: options.proposal, directory: options.directory, file: options.file, transcript: options.transcript };
+    if (options.apply) console.log(JSON.stringify({ ok: true, ...(await applyUpload(input)) }));
+    else {
+      const plan = await planUpload(input);
+      console.log(JSON.stringify({ ok: true, dryRun: true, media: plan.path, bytes: plan.bytes, localNotes: plan.edits.filter(e => e.before !== e.after).map(e => e.path), storage: plan.storage?.type || 'unconfigured', metadataPublished: false }));
+    }
   } else {
     const { config, configURL, fetcher } = await readInstallation(
       options.config || "config.json",

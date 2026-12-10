@@ -363,6 +363,12 @@
           },
           "required": ["command", "protocol"],
           "additionalProperties": false
+        },
+        "storage": {
+          "oneOf": [
+            { "type": "object", "properties": { "type": { "const": "local" }, "root": { "type": "string", "minLength": 1 } }, "required": ["type", "root"], "additionalProperties": false },
+            { "type": "object", "properties": { "type": { "const": "rsync" }, "remote": { "type": "string", "minLength": 1 }, "sshPort": { "type": "integer", "minimum": 1, "maximum": 65535 } }, "required": ["type", "remote", "sshPort"], "additionalProperties": false }
+          ]
         }
       },
       "additionalProperties": false

@@ -15,7 +15,8 @@
     "./catalog": "./src/catalog.mjs",
     "./sources": "./src/sources.mjs",
     "./build": "./src/build.mjs",
-    "./metadata": "./src/metadata.mjs"
+    "./metadata": "./src/metadata.mjs",
+    "./upload": "./src/upload.mjs"
   },
   "files": [
     "bin/",
