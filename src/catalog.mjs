@@ -11,7 +11,7 @@ import { attachDescriptions } from "./descriptions.mjs";
 export async function loadCatalog(
   config,
   configURL,
-  { fetcher, strict = false, onStatus = () => {} } = {},
+  { fetcher, strict = false, onStatus = (_status) => {} } = {},
 ) {
   checkConfig(config);
   const ctx = context(config, configURL, fetcher);

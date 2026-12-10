@@ -14,7 +14,7 @@ export async function buildInstallation({ configPath, out = 'dist' } = {}) {
     : null;
   await mkdir(output, { recursive: true });
   await build({
-    entryPoints: [asset('../web/app.mjs')],
+    entryPoints: [asset('../web/app.tsx')],
     bundle: true,
     format: 'esm',
     platform: 'browser',

@@ -13,7 +13,7 @@ test('npm package includes executable and browser build assets', () => {
     cwd: root, encoding: 'utf8', timeout: 30000,
   }));
   const files = new Map(pack.files.map(file => [file.path, file]));
-  for (const name of ['bin/vitrina.mjs', 'src/build.mjs', 'web/app.mjs', 'web/index.html', 'web/style.css', 'schemas/config.schema.json'])
+  for (const name of ['bin/vitrina.mjs', 'src/build.mjs', 'web/app.tsx', 'src/ui-model.ts', 'web/index.html', 'web/style.css', 'schemas/config.schema.json'])
     assert.ok(files.has(name), `missing packaged ${name}`);
   assert.ok(files.get('bin/vitrina.mjs').mode & 0o111, 'CLI is not executable');
   assert.ok(![...files.keys()].some(path => /(^|\/)(\.env|node_modules|dist|tickets)(\/|$)/.test(path)));

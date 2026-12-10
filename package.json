@@ -4,7 +4,9 @@
   "private": false,
   "type": "module",
   "license": "MIT",
-  "publishConfig": { "access": "public" },
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": ">=22"
   },
@@ -32,20 +34,26 @@
     "test": "node --test test/*.test.mjs",
     "build": "node scripts/build.mjs",
     "vitrina": "node bin/vitrina.mjs",
-    "check": "node scripts/check-project.mjs",
+    "check": "npm run typecheck && node scripts/check-project.mjs",
+    "typecheck": "tsc --noEmit",
     "test:browser": "npm run build && node scripts/browser-check.mjs"
   },
   "dependencies": {
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "dotenv": "16.3.1",
+    "esbuild": "0.28.2",
     "linkedom": "0.18.15",
     "marked": "13.0.3",
-    "yaml": "2.9.1",
-    "esbuild": "0.28.2"
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
-    "playwright": "1.56.1"
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "playwright": "1.56.1",
+    "typescript": "7.0.2"
   },
   "browser": {
     "./src/dom.mjs": "./src/dom.browser.mjs"

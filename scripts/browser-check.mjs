@@ -28,7 +28,11 @@ const server = createServer(async (req, res) => {
         ".wav": "audio/wav",
       }[extname(path)] || "application/octet-stream";
     res.setHeader("content-type", mime);
-    if (pathname === "/config.json") {
+    if (pathname === "/descriptions.json") {
+      const descriptions = JSON.parse(await readFile(path, 'utf8'));
+      descriptions.descriptions[0].content += '\n\n<script>window.__vitrinaAttack = true</script><img src="x" onerror="window.__vitrinaAttack = true"><a href="javascript:alert(1)">Unsafe link</a>';
+      res.end(JSON.stringify(descriptions));
+    } else if (pathname === "/config.json") {
       const c = JSON.parse(await readFile(path, "utf8"));
       c.libraryUrl = origin + "/";
       c.site.url = origin + "/";
@@ -64,6 +68,14 @@ try {
     await page.locator(".description").innerText(),
     /Welcome to Vitrina/,
   );
+  assert.equal(await page.evaluate(() => window.__vitrinaAttack), undefined);
+  assert.equal(await page.locator('.description script, .description [onerror], .description a[href^="javascript:"]').count(), 0);
+  await page.route('**/files.json', route => route.fulfill({ status: 503, body: 'offline' }));
+  await page.getByRole('button', { name: 'Refresh collection' }).click();
+  await page.getByText('Showing the previous complete catalog.', { exact: false }).waitFor();
+  await page.getByRole('link', { name: 'All files' }).click();
+  await page.locator('article').waitFor();
+  assert.equal(await page.locator('article').count(), 1);
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(
     await page.evaluate(
