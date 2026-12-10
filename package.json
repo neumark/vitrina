@@ -1,9 +1,10 @@
 {
-  "name": "vitrina",
+  "name": "@neumark/vitrina",
   "version": "0.1.0",
   "private": false,
   "type": "module",
   "license": "MIT",
+  "publishConfig": { "access": "public" },
   "engines": {
     "node": ">=22"
   },

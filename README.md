@@ -20,7 +20,7 @@ Open `http://localhost:8000/`. The demo includes a generated one-second audio to
 The upstream package exposes a `vitrina` executable. An instance can install a pinned Git ref or package tarball, then run its local binary without copying Vitrina's `src/`, `web/` or `schemas/`:
 
 ```sh
-npm install --save-exact 'git+https://github.com/neumark-family/vitrina.git#<reviewed-commit>'
+  npm install --save-exact 'git+https://github.com/neumark/vitrina.git#<reviewed-commit>'
 npx --no-install vitrina check --config config.json
 npx --no-install vitrina build --config config.json --out dist
 ```
