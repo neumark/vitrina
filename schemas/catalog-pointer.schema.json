@@ -14,6 +14,10 @@
       "type": "string",
       "minLength": 1
     },
+    "fullTextUrl": {
+      "type": "string",
+      "minLength": 1
+    },
     "$schema": {
       "type": "string"
     }

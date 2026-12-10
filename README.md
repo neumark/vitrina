@@ -97,6 +97,8 @@ A source snapshot is selected with `load: "snapshot"` and `snapshotUrl` on that 
 
 A full bake writes `data/releases/<id>/catalog.json`, localized description images, and `data/current.json`. Set `catalogUrl: "data/current.json"` in the deployed config to use it. If needed, pass `--public-url https://YOUR-HOST/vitrina/data/` to the bake command. The default is `data/` next to `site.url`. Files are read at their existing media URLs; videos are never copied into the app build.
 
+When `fullText: { "transcripts": true }` is configured, bake also emits a release-bound `fulltext.sqlite` with FTS5 passages from descriptions and supplied transcripts. It requires a Node runtime with `node:sqlite` at bake time. The browser loads SQLite WASM and the database **only after a submitted search**; ordinary browsing and compact type-ahead do not fetch transcript text. The packaged build includes the worker, WASM and its license; deploy all three alongside the app and the immutable data release. Search snippets are rendered as text and supplied timecodes can seek without autoplay. A complete inventory and pointer/asset publication are separate deploy responsibilities.
+
 A failed bake preserves the previous pointer. `--allow-degraded` permits missing enrichments/descriptions with diagnostics; inventory failures always stop publication. Upload immutable release directories first and the pointer last. The CLI writes local artifacts; deployment to your Storage Box remains an explicit SFTP/WebDAV operation.
 
 ## Formats and checks

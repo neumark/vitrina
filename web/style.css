@@ -254,6 +254,11 @@ h2 {
   padding: 0.5rem 0;
   color: var(--muted);
 }
+.search-snippet {
+  border-left: 3px solid var(--accent);
+  padding-left: 0.7rem;
+  overflow-wrap: anywhere;
+}
 .kind {
   font-size: 0.85rem;
   color: var(--muted);

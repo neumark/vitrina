@@ -1,4 +1,4 @@
-// Typed presentation rules for React views ([VIT-12](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-12.md), [VIT-13](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-13.md)).
+// Typed presentation rules for React views ([VIT-12](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-12.md), [VIT-13](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-13.md), [VIT-21](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-21.md)).
 export interface Item {
   path: string;
   metadata: Record<string, unknown>;
@@ -11,7 +11,10 @@ export interface Catalog {
   diagnostics: string[];
   sources?: { id: string; load?: string; retrievedAt?: string }[];
   suggestionsUrl?: string;
+  fullTextUrl?: string;
 }
+
+export interface FullTextHit { path: string; kind: string; startMs: number | null; snippet: string }
 
 export interface SuggestionIndex {
   version: number;
@@ -23,6 +26,7 @@ export interface SuggestionIndex {
 export interface Config {
   site: { name: string; colors?: Record<string, string | Record<string, string>> };
   libraryUrl: string;
+  fullText?: { transcripts: boolean };
   display?: { title?: string; summary?: string; tags?: string; filters?: string[]; sort?: string; browseDate?: string };
 }
 

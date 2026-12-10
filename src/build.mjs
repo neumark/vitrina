@@ -1,11 +1,13 @@
-// Builds an installation using package-owned assets ([VIT-8](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-8.md)).
+// Builds an installation using package-owned assets ([VIT-8](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-8.md), [VIT-21](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-21.md)).
 import { build } from 'esbuild';
 import { cp, mkdir, readFile, rm, writeFile, lstat, realpath } from 'node:fs/promises';
 import { resolve, join, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { checkConfig } from './core.mjs';
 
 const asset = path => fileURLToPath(new URL(path, import.meta.url));
+const require = createRequire(import.meta.url);
 
 export async function buildInstallation({ configPath, out = 'dist' } = {}) {
   const output = resolve(out);
@@ -21,6 +23,16 @@ export async function buildInstallation({ configPath, out = 'dist' } = {}) {
     outfile: join(output, 'app.js'),
     minify: true,
   });
+  await build({
+    entryPoints: [asset('../web/fulltext-worker.ts')],
+    bundle: true,
+    format: 'esm',
+    platform: 'browser',
+    outfile: join(output, 'fulltext-worker.js'),
+    minify: true,
+  });
+  await cp(require.resolve('@sqlite.org/sqlite-wasm/sqlite3.wasm'), join(output, 'sqlite3.wasm'));
+  await cp(join(dirname(require.resolve('@sqlite.org/sqlite-wasm/package.json')), 'LICENSE.md'), join(output, 'sqlite3.LICENSE.md'));
   await cp(asset('../web/index.html'), join(output, 'index.html'));
   await cp(asset('../web/style.css'), join(output, 'style.css'));
   await cp(asset('../schemas'), join(output, 'schemas'), { recursive: true });

@@ -11,6 +11,7 @@ import {
 } from "../src/node-tools.mjs";
 import { loadCatalog } from "../src/catalog.mjs";
 import { validateSuggestions } from '../src/suggestions.mjs';
+import { searchFulltext } from '../src/fulltext.mjs';
 const base = "https://e.test/";
 const config = {
   version: 1,
@@ -169,4 +170,25 @@ test("bakes localize images and sidecar source snapshots retain their origin", a
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('bake releases transcript FTS only when opted in and binds it to the catalog', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'vitrina-fulltext-bake-'));
+  try {
+    const cfg = { ...config, fullText: { transcripts: true }, descriptionSources: [{ id: 'notes', type: 'sidecar', suffixes: ['.md'] }] };
+    const fetcher = async url => url === base + 'files.json'
+      ? new Response(JSON.stringify({ version: 1, basePath: '/', files: [{ path: 'a.mp4' }] }))
+      : url === base + 'a.mp4.md'
+        ? new Response('## Transcript\n\n00:01 Hello family')
+        : new Response('', { status: 404 });
+    const result = await bake(cfg, base + 'vitrina/config.json', dir, { fetcher });
+    const pointer = JSON.parse(await readFile(join(dir, 'current.json'), 'utf8'));
+    assert.match(pointer.fullTextUrl, /\/fulltext\.sqlite$/);
+    const catalog = JSON.parse(await readFile(join(dir, pointer.catalogUrl), 'utf8'));
+    const suggestions = JSON.parse(await readFile(join(dir, pointer.suggestionsUrl), 'utf8'));
+    assert.equal(catalog.items.length, 1);
+    assert.deepEqual((await searchFulltext(join(dir, pointer.fullTextUrl), suggestions.catalogHash, 'hello'))[0].path, '/a.mp4');
+    assert.deepEqual(suggestions.terms.some(([term]) => term === 'hello'), false);
+    assert.equal(result.items, 1);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

@@ -381,6 +381,12 @@
       "type": "string",
       "minLength": 1
     },
+    "fullText": {
+      "type": "object",
+      "properties": { "transcripts": { "type": "boolean" } },
+      "required": ["transcripts"],
+      "additionalProperties": false
+    },
     "operator": {
       "type": "object",
       "properties": {

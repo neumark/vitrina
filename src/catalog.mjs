@@ -1,4 +1,4 @@
-// Source orchestration and canonical catalog ([VIT-4](../tickets/VIT-4.md), [VIT-13](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-13.md)).
+// Source orchestration and canonical catalog ([VIT-4](../tickets/VIT-4.md), [VIT-13](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-13.md), [VIT-21](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-21.md)).
 import {
   checkConfig,
   compose,
@@ -28,11 +28,15 @@ export async function loadCatalog(
     )
       throw new Error("Catalog pointer escapes release directory");
     const catalog = validate('catalog', JSON.parse(await ctx.request(target.href)));
-    if (!pointer.suggestionsUrl) return catalog;
-    const suggestions = new URL(pointer.suggestionsUrl, base);
-    if (suggestions.origin !== new URL(base).origin || !suggestions.pathname.startsWith(new URL('.', base).pathname))
-      throw new Error('Suggestion pointer escapes release directory');
-    return { ...catalog, suggestionsUrl: suggestions.href };
+    const extras = {};
+    for (const [field, key] of [['suggestionsUrl', 'suggestionsUrl'], ['fullTextUrl', 'fullTextUrl']]) {
+      if (!pointer[field]) continue;
+      const target = new URL(pointer[field], base);
+      if (target.origin !== new URL(base).origin || !target.pathname.startsWith(new URL('.', base).pathname))
+        throw new Error(`${field} pointer escapes release directory`);
+      extras[key] = target.href;
+    }
+    return { ...catalog, ...extras };
   }
   const metadataSchema =
     typeof config.metadataSchema === "string"

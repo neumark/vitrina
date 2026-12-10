@@ -13,7 +13,7 @@ test('npm package includes executable and browser build assets', () => {
     cwd: root, encoding: 'utf8', timeout: 30000,
   }));
   const files = new Map(pack.files.map(file => [file.path, file]));
-  for (const name of ['bin/vitrina.mjs', 'src/build.mjs', 'web/app.tsx', 'src/ui-model.ts', 'web/index.html', 'web/style.css', 'schemas/config.schema.json'])
+  for (const name of ['bin/vitrina.mjs', 'src/build.mjs', 'src/fulltext.mjs', 'web/app.tsx', 'web/fulltext-worker.ts', 'src/ui-model.ts', 'web/index.html', 'web/style.css', 'schemas/config.schema.json'])
     assert.ok(files.has(name), `missing packaged ${name}`);
   assert.ok(files.get('bin/vitrina.mjs').mode & 0o111, 'CLI is not executable');
   assert.ok(![...files.keys()].some(path => /(^|\/)(\.env|node_modules|dist|tickets)(\/|$)/.test(path)));
@@ -34,4 +34,6 @@ test('CLI builds an external instance using only package assets', async () => {
   assert.match(await readFile(join(fixture, 'dist/config.json'), 'utf8'), /Vitrina demo/);
   assert.doesNotMatch(await readFile(join(fixture, 'dist/config.json'), 'utf8'), /operator|private-operator-mount/);
   assert.deepEqual(JSON.parse(await readFile(join(fixture, 'dist/family-metadata.schema.json'), 'utf8')), { type: 'object' });
+  assert.ok((await readFile(join(fixture, 'dist/sqlite3.wasm'))).length > 100_000);
+  assert.match(await readFile(join(fixture, 'dist/sqlite3.LICENSE.md'), 'utf8'), /Apache License/);
 });

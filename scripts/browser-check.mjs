@@ -1,10 +1,41 @@
-// Real-browser smoke test, when localhost/Chromium are available ([VIT-7](../tickets/VIT-7.md)).
+// Real-browser smoke test including lazy transcript search ([VIT-7](../tickets/VIT-7.md), [VIT-21](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-21.md)).
 import { chromium } from "playwright";
 import { createServer } from "node:http";
-import { readFile, mkdir } from "node:fs/promises";
-import { resolve, extname } from "node:path";
+import { readFile, mkdir, writeFile } from "node:fs/promises";
+import { resolve, extname, join } from "node:path";
 import assert from "node:assert/strict";
+import { buildFulltext } from '../src/fulltext.mjs';
+import { buildSuggestions } from '../src/suggestions.mjs';
 const root = resolve("dist");
+const fulltextConfig = JSON.parse(await readFile('examples/demo/config.json', 'utf8'));
+delete fulltextConfig.site.url;
+fulltextConfig.site.basePath = '/';
+fulltextConfig.libraryUrl = '/';
+fulltextConfig.catalogUrl = 'data/current.json';
+fulltextConfig.fullText = { transcripts: true };
+const release = 'fulltext-fixture';
+const data = join(root, 'data'), releaseDir = join(data, 'releases', release);
+await mkdir(releaseDir, { recursive: true });
+const fulltextCatalog = {
+  version: 1, builtAt: '2026-12-10T00:00:00Z', diagnostics: [], sources: [],
+  items: [{ path: '/welcome.wav', metadata: { title: 'A small beginning' }, provenance: {},
+    description: { html: '<p>Family program.</p><h2>Transcript</h2><p>00:01 Hello family &lt;img src=x onerror=bad&gt;</p>', text: 'Family program.\n\nTranscript\n\n00:01 Hello family <img src=x onerror=window.__fulltextAttack>', source: '/welcome.wav.md' } }],
+};
+await writeFile(join(releaseDir, 'catalog.json'), JSON.stringify(fulltextCatalog));
+await writeFile(join(releaseDir, 'suggestions.json'), JSON.stringify(await buildSuggestions(fulltextCatalog, fulltextConfig)));
+await buildFulltext(fulltextCatalog, fulltextConfig, join(releaseDir, 'fulltext.sqlite'));
+await writeFile(join(data, 'current.json'), JSON.stringify({ version: 1, catalogUrl: `releases/${release}/catalog.json`, suggestionsUrl: `releases/${release}/suggestions.json`, fullTextUrl: `releases/${release}/fulltext.sqlite` }));
+const largeRelease = 'fulltext-large', largeDir = join(data, 'releases', largeRelease);
+await mkdir(largeDir, { recursive: true });
+const largeCatalog = { version: 1, builtAt: fulltextCatalog.builtAt, diagnostics: [], sources: [],
+  items: Array.from({ length: 5000 }, (_, i) => ({
+    path: `/video-${i}.mp4`, metadata: { title: `Video ${i}` }, provenance: {},
+    description: { html: `<p>Transcript ${i}</p>`, text: `Transcript\n\n00:01 Family memory ${i} about the gathering.`, source: `/video-${i}.mp4.md` },
+  })) };
+await writeFile(join(largeDir, 'catalog.json'), JSON.stringify(largeCatalog));
+await writeFile(join(largeDir, 'suggestions.json'), JSON.stringify(await buildSuggestions(largeCatalog, fulltextConfig)));
+const largeDatabase = await buildFulltext(largeCatalog, fulltextConfig, join(largeDir, 'fulltext.sqlite'));
+await writeFile(join(data, 'large-current.json'), JSON.stringify({ version: 1, catalogUrl: `releases/${largeRelease}/catalog.json`, suggestionsUrl: `releases/${largeRelease}/suggestions.json`, fullTextUrl: `releases/${largeRelease}/fulltext.sqlite` }));
 let origin;
 const server = createServer(async (req, res) => {
   try {
@@ -26,6 +57,7 @@ const server = createServer(async (req, res) => {
         ".css": "text/css",
         ".json": "application/json",
         ".wav": "audio/wav",
+        ".wasm": "application/wasm",
       }[extname(path)] || "application/octet-stream";
     res.setHeader("content-type", mime);
     if (pathname === "/descriptions.json") {
@@ -37,6 +69,10 @@ const server = createServer(async (req, res) => {
       manifest.files.push({ path: 'family-events/reunion/portrait.jpg', metadata: { title: 'Family portrait' } });
       manifest.files.push({ path: 'family-events/reunion/program.pdf', metadata: {} });
       res.end(JSON.stringify(manifest));
+    } else if (pathname === '/fulltext-config.json') {
+      res.end(JSON.stringify(fulltextConfig));
+    } else if (pathname === '/fulltext-large-config.json') {
+      res.end(JSON.stringify({ ...fulltextConfig, catalogUrl: 'data/large-current.json' }));
     } else if (pathname === "/config.json") {
       const c = JSON.parse(await readFile(path, "utf8"));
       c.libraryUrl = '/';
@@ -161,6 +197,37 @@ try {
     path: ".vitrina/mobile-preview.png",
     fullPage: true,
   });
+  const searchPage = await browser.newPage();
+  searchPage.on('pageerror', error => errors.push(error.message));
+  await searchPage.goto(origin + '/?config=fulltext-config.json');
+  await searchPage.locator('.card').waitFor();
+  await searchPage.getByRole('searchbox').fill('hello');
+  assert.equal(await searchPage.locator('.suggestions a').count(), 0);
+  await searchPage.getByRole('button', { name: 'Search', exact: true }).click();
+  await searchPage.locator('.search-snippet').waitFor();
+  assert.match(await searchPage.locator('.search-snippet').innerText(), /Hello family/);
+  await searchPage.getByRole('link', { name: /Jump to 0:01/ }).click();
+  await searchPage.waitForURL(/&t=1/);
+  await searchPage.locator('audio').waitFor();
+  await searchPage.getByRole('link', { name: 'All files' }).click();
+  await searchPage.getByRole('searchbox').fill('onerror');
+  await searchPage.getByRole('button', { name: 'Search', exact: true }).click();
+  await searchPage.locator('.search-snippet').waitFor();
+  assert.match(await searchPage.locator('.search-snippet').innerText(), /<img src=x onerror=/);
+  assert.equal(await searchPage.locator('.search-snippet img').count(), 0);
+  assert.equal(await searchPage.evaluate(() => window.__fulltextAttack), undefined);
+  const largePage = await browser.newPage();
+  largePage.on('pageerror', error => errors.push(error.message));
+  await largePage.goto(origin + '/?config=fulltext-large-config.json');
+  await largePage.locator('.card').first().waitFor();
+  await largePage.getByRole('searchbox').fill('memory 4999');
+  const searchStart = Date.now();
+  await largePage.getByRole('button', { name: 'Search', exact: true }).click();
+  await largePage.locator('.search-snippet').waitFor();
+  const searchMs = Date.now() - searchStart;
+  assert.match(await largePage.locator('.search-snippet').innerText(), /memory 4999/);
+  assert.ok(searchMs < 10_000, `browser full-text startup/query ${searchMs}ms`);
+  console.log(`5k-passage browser SQLite download/start/query: ${largeDatabase.bytes} bytes, ${searchMs}ms`);
   assert.deepEqual(errors, []);
   console.log(
     "Desktop search/navigation and mobile layout smoke checks passed.",

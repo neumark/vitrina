@@ -1,4 +1,4 @@
-// React browser lifecycle and accessible views ([VIT-12](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-12.md), [VIT-13](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-13.md), [VIT-17](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-17.md), [VIT-18](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-18.md)).
+// React browser lifecycle and accessible views ([VIT-12](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-12.md), [VIT-13](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-13.md), [VIT-17](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-17.md), [VIT-18](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-18.md), [VIT-21](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-21.md)).
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { loadCatalog } from '../src/catalog.mjs';
@@ -7,7 +7,7 @@ import { sanitize } from '../src/descriptions.mjs';
 import { buildSuggestions, validateSuggestions, suggest } from '../src/suggestions.mjs';
 import { buildFolders, folderHref, breadcrumbs } from '../src/browse.mjs';
 import { PAGE_SIZE, filterItems, itemHref, route, text, title } from '../src/ui-model.ts';
-import type { Catalog, Config, Item, SuggestionIndex } from '../src/ui-model.ts';
+import type { Catalog, Config, Item, SuggestionIndex, FullTextHit } from '../src/ui-model.ts';
 
 const configURL = new URL(new URLSearchParams(location.search).get('config') || 'config.json', location.href).href;
 type Folder = { path: string; name: string; count: number; direct: Item[]; children: Set<string> };
@@ -39,15 +39,28 @@ function FolderCards({ paths, folders }: { paths: Set<string>; folders: Map<stri
   })}</div>;
 }
 
-function CatalogView({ catalog, config, params, suggestions, folders, folder, home }: {
+function CatalogView({ catalog, config, params, suggestions, folders, folder, home, fullText }: {
   catalog: Catalog; config: Config; params: URLSearchParams; suggestions: SuggestionIndex | null;
   folders: Map<string, Folder>; folder?: Folder; home: boolean;
+  fullText?: { query: string; hits: FullTextHit[]; pending: boolean; error?: string } | null;
 }) {
   const [query, setQuery] = useState(params.get('q') || '');
   const scoped = folder
     ? params.get('all') === '1' ? catalog.items.filter(item => item.path.startsWith(folder.path)) : folder.direct
     : home ? folders.get('/')!.direct : catalog.items;
-  const results = filterItems(scoped, params, config);
+  const baseResults = filterItems(scoped, params, config);
+  const hits = fullText?.query === params.get('q') ? fullText.hits : [];
+  const hitByPath = new Map(hits.map(hit => [hit.path, hit]));
+  const matched = new Set(baseResults.map(item => item.path));
+  const withoutQuery = new URLSearchParams(params);
+  withoutQuery.delete('q');
+  const additional = hits.flatMap(hit => {
+    const item = scoped.find(candidate => candidate.path === hit.path);
+    if (!item || matched.has(item.path) || !filterItems([item], withoutQuery, config).length) return [];
+    matched.add(item.path);
+    return [item];
+  });
+  const results = [...baseResults, ...additional];
   const pages = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
   const page = Math.min(pages, Math.max(1, Number.parseInt(params.get('page') || '', 10) || 1));
   const fields = home ? [] : config.display?.filters || [];
@@ -81,15 +94,19 @@ function CatalogView({ catalog, config, params, suggestions, folders, folder, ho
       <button type="submit">Search</button><a href={folder ? folderHref(folder.path) : '#/'}>Clear</a>
     </form>
     {folder && <p className="scope">Folder scope: {folder.path} · <a href={'#/?q=' + encodeURIComponent(query)}>Search all files</a></p>}
+    {fullText?.query === params.get('q') && fullText.pending && <p role="status">Searching transcript passages… Results may be incomplete.</p>}
+    {fullText?.query === params.get('q') && fullText.error && <p role="status">Transcript search unavailable; showing available catalog results.</p>}
     <p className="result-count">{home ? `${results.length} files at the library root` : `${results.length} matching ${results.length === 1 ? 'file' : 'files'}`}</p>
     <div className="grid">{results.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(item => {
       const summary = text(item.metadata[config.display?.summary || 'summary']);
       const tags = item.metadata[config.display?.tags || 'tags'];
+      const hit = hitByPath.get(item.path);
       return <article className="card" key={item.path}>
         <div className="kind">{item.path.split('.').pop()?.toUpperCase()}</div>
         <h2><a href={itemHref(item.path)}>{title(item, config)}</a></h2>
         <p className="path">{item.path}</p>
         {summary && <p>{summary}</p>}
+        {hit && <p className="search-snippet">{hit.kind === 'transcript' ? 'Transcript' : 'Description'}: {hit.snippet}{hit.startMs !== null && <a href={itemHref(item.path) + '&t=' + Math.floor(hit.startMs / 1000)}> · Jump to {Math.floor(hit.startMs / 60_000)}:{String(Math.floor(hit.startMs / 1000) % 60).padStart(2, '0')}</a>}</p>}
         {Array.isArray(tags) && <div className="tags">{tags.map((tag, index) => <span key={index}>{text(tag)}</span>)}</div>}
       </article>;
     })}{!results.length && <p className="empty">{home ? 'Choose a collection to browse.' : folder && !query ? 'Open a child folder or show all files under this folder.' : 'No files match. Try another search or clear the filters.'}</p>}</div>
@@ -97,20 +114,23 @@ function CatalogView({ catalog, config, params, suggestions, folders, folder, ho
   </>;
 }
 
-function ItemView({ item, config, onStatus }: { item: Item | undefined; config: Config; onStatus: (value: string) => void }) {
+function ItemView({ item, config, onStatus, seekSeconds }: { item: Item | undefined; config: Config; onStatus: (value: string) => void; seekSeconds?: number }) {
   const [mediaError, setMediaError] = useState(false);
   const [copied, setCopied] = useState(false);
   if (!item) return <><h1>File not found</h1><p>This file is not in the current catalog.</p><a href="#/">Browse collection</a></>;
   const url = fileURL(item.path, config.libraryUrl);
   const extension = item.path.split('.').pop()?.toLowerCase() || '';
   const metadata = Object.entries(item.metadata);
+  const seek = (element: HTMLMediaElement) => {
+    if (Number.isFinite(seekSeconds) && seekSeconds! >= 0) element.currentTime = Math.min(seekSeconds!, Number.isFinite(element.duration) ? element.duration : seekSeconds!);
+  };
   return <>
     <a className="back" href="#/">All files</a>
     <BreadcrumbNav path={item.path} isFile />
     <header className="page-heading"><p className="eyebrow">{extension.toUpperCase()}</p><h1>{title(item, config)}</h1><p className="path">{item.path}</p></header>
     <div className="media">
-      {['mp4', 'webm', 'mov'].includes(extension) && <video controls preload="metadata" src={url} onError={() => setMediaError(true)}>Your browser cannot play this video.</video>}
-      {['mp3', 'm4a', 'ogg', 'wav'].includes(extension) && <audio controls preload="metadata" src={url} onError={() => setMediaError(true)} />}
+      {['mp4', 'webm', 'mov'].includes(extension) && <video controls preload="metadata" src={url} onLoadedMetadata={event => seek(event.currentTarget)} onError={() => setMediaError(true)}>Your browser cannot play this video.</video>}
+      {['mp3', 'm4a', 'ogg', 'wav'].includes(extension) && <audio controls preload="metadata" src={url} onLoadedMetadata={event => seek(event.currentTarget)} onError={() => setMediaError(true)} />}
       {['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'].includes(extension) && <img className="media-image" src={url} alt={title(item, config)} onError={() => setMediaError(true)} />}
     </div>
     <p id="media-error" hidden={!mediaError} role="status">This file is unavailable or your browser cannot play it. Try opening or downloading it.</p>
@@ -130,6 +150,7 @@ function App() {
   const [config, setConfig] = useState<Config | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [suggestions, setSuggestions] = useState<SuggestionIndex | null>(null);
+  const [fullText, setFullText] = useState<{ query: string; hits: FullTextHit[]; pending: boolean; error?: string } | null>(null);
   const [status, setStatus] = useState('Loading configuration…');
   const [busy, setBusy] = useState(false);
   const [hash, setHash] = useState(location.hash);
@@ -137,6 +158,8 @@ function App() {
   const configRef = useRef<Config | null>(null);
   const catalogRef = useRef<Catalog | null>(null);
   const busyRef = useRef(false);
+  const workerRef = useRef<Worker | null>(null);
+  const requestId = useRef(0);
 
   async function reload() {
     if (busyRef.current) return;
@@ -179,6 +202,23 @@ function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
   useEffect(() => {
+    const query = route(hash).params.get('q')?.trim();
+    if (!query || !catalog?.fullTextUrl || !suggestions?.catalogHash) { setFullText(null); return; }
+    const id = ++requestId.current;
+    setFullText({ query, hits: [], pending: true });
+    try {
+      const worker = workerRef.current ||= new Worker(new URL('./fulltext-worker.js', import.meta.url), { type: 'module' });
+      worker.onmessage = (event: MessageEvent<{ id: number; results?: FullTextHit[]; error?: string }>) => {
+        if (event.data.id !== requestId.current) return;
+        setFullText({ query, hits: event.data.results || [], pending: false, ...(event.data.error ? { error: event.data.error } : {}) });
+      };
+      worker.onerror = () => { if (id === requestId.current) setFullText({ query, hits: [], pending: false, error: 'unavailable' }); };
+      worker.postMessage({ id, url: catalog.fullTextUrl, catalogHash: suggestions.catalogHash, query });
+    } catch { setFullText({ query, hits: [], pending: false, error: 'unavailable' }); }
+    return () => { requestId.current++; };
+  }, [hash, catalog, suggestions]);
+  useEffect(() => () => workerRef.current?.terminate(), []);
+  useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {
       const active = theme === 'system' ? media.matches ? 'dark' : 'light' : theme;
@@ -213,9 +253,9 @@ function App() {
         <button id="refresh" type="button" disabled={busy} onClick={() => void reload()}>Refresh collection</button></header>
       <main id="content" tabIndex={-1}>{catalog && config
         ? pathname === '/file'
-          ? <ItemView key={params.get('path') || ''} item={catalog.items.find(item => item.path === params.get('path'))} config={config} onStatus={setStatus} />
+          ? <ItemView key={params.get('path') || ''} item={catalog.items.find(item => item.path === params.get('path'))} config={config} onStatus={setStatus} seekSeconds={params.get('t') ? Number(params.get('t')) : undefined} />
           : pathname === '/browse' && !folder ? <><h1>Folder not found</h1><a href="#/">Browse collection</a></>
-          : <CatalogView key={hash} catalog={catalog} config={config} params={params} suggestions={suggestions} folders={folders} folder={folder} home={home} />
+          : <CatalogView key={hash} catalog={catalog} config={config} params={params} suggestions={suggestions} folders={folders} folder={folder} home={home} fullText={fullText} />
         : status.startsWith('Could not') ? 'The catalog could not be loaded. Check the configuration and access permissions, then retry.' : <p>Loading collection…</p>}</main>
       <footer><p id="status" role="status" aria-live="polite">{status}</p><span>Vitrina · Files you own. Stories you share.</span></footer>
     </div>
