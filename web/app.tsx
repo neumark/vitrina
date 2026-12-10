@@ -1,15 +1,17 @@
-// React browser lifecycle and accessible views ([VIT-12](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-12.md)).
+// React browser lifecycle and accessible views ([VIT-12](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-12.md), [VIT-13](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-13.md)).
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { loadCatalog } from '../src/catalog.mjs';
 import { resolveRuntimeConfig, fileURL } from '../src/core.mjs';
 import { sanitize } from '../src/descriptions.mjs';
+import { buildSuggestions, validateSuggestions, suggest } from '../src/suggestions.mjs';
 import { PAGE_SIZE, filterItems, itemHref, route, text, title } from '../src/ui-model.ts';
-import type { Catalog, Config, Item } from '../src/ui-model.ts';
+import type { Catalog, Config, Item, SuggestionIndex } from '../src/ui-model.ts';
 
 const configURL = new URL(new URLSearchParams(location.search).get('config') || 'config.json', location.href).href;
 
-function CatalogView({ catalog, config, params }: { catalog: Catalog; config: Config; params: URLSearchParams }) {
+function CatalogView({ catalog, config, params, suggestions }: { catalog: Catalog; config: Config; params: URLSearchParams; suggestions: SuggestionIndex | null }) {
+  const [query, setQuery] = useState(params.get('q') || '');
   const results = filterItems(catalog.items, params, config);
   const pages = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
   const page = Math.min(pages, Math.max(1, Number.parseInt(params.get('page') || '', 10) || 1));
@@ -27,7 +29,9 @@ function CatalogView({ catalog, config, params }: { catalog: Catalog; config: Co
       for (const [name, value] of new FormData(event.currentTarget)) query.set(name, String(value));
       location.hash = '/?' + query;
     }}>
-      <label className="search">Search the collection<input type="search" name="q" defaultValue={params.get('q') || ''} placeholder="Titles, paths, tags and notes" /></label>
+      <div className="search-field"><label className="search">Search the collection<input type="search" name="q" value={query} onChange={event => setQuery(event.target.value)} placeholder="Titles, paths, tags and notes" /></label>
+        {suggestions && query.trim() && <ul aria-label="Suggestions" className="suggestions">{suggest(suggestions, query).map(entry => <li key={entry.path}><a href={itemHref(entry.path)}>{entry.label}<span className="path"> {entry.path}</span></a></li>)}</ul>}
+      </div>
       {fields.map(field => {
         const values = [...new Set(catalog.items.flatMap(item => {
           const value = item.metadata[field];
@@ -84,6 +88,7 @@ function ItemView({ item, config, onStatus }: { item: Item | undefined; config: 
 function App() {
   const [config, setConfig] = useState<Config | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [suggestions, setSuggestions] = useState<SuggestionIndex | null>(null);
   const [status, setStatus] = useState('Loading configuration…');
   const [busy, setBusy] = useState(false);
   const [hash, setHash] = useState(location.hash);
@@ -109,6 +114,15 @@ function App() {
       const next = await loadCatalog(current, configURL, { onStatus: (value: string) => setStatus(value) }) as Catalog;
       catalogRef.current = next;
       setCatalog(next);
+      setSuggestions(null);
+      try {
+        const index = next.suggestionsUrl
+          ? await (async () => { const response = await fetch(next.suggestionsUrl!); if (!response.ok) throw new Error('Suggestion index unavailable'); return response.json(); })()
+          : await buildSuggestions(next, current);
+        setSuggestions(await validateSuggestions(index, next, current) as SuggestionIndex);
+      } catch {
+        setSuggestions(await buildSuggestions(next, current) as SuggestionIndex);
+      }
       const snapshots = (next.sources || []).filter(source => source.load === 'snapshot' && source.retrievedAt)
         .map(source => `${source.id} snapshot: ${new Date(source.retrievedAt!).toLocaleString()}`).join(' · ');
       setStatus(`Updated ${new Date(next.builtAt).toLocaleString()}${next.diagnostics.length ? ' · ' + next.diagnostics.join(' · ') : ''}${snapshots ? ' · ' + snapshots : ''}`);
@@ -131,7 +145,7 @@ function App() {
       <main id="content" tabIndex={-1}>{catalog && config
         ? pathname === '/file'
           ? <ItemView key={params.get('path') || ''} item={catalog.items.find(item => item.path === params.get('path'))} config={config} onStatus={setStatus} />
-          : <CatalogView catalog={catalog} config={config} params={params} />
+          : <CatalogView key={params.toString()} catalog={catalog} config={config} params={params} suggestions={suggestions} />
         : status.startsWith('Could not') ? 'The catalog could not be loaded. Check the configuration and access permissions, then retry.' : <p>Loading collection…</p>}</main>
       <footer><p id="status" role="status" aria-live="polite">{status}</p><span>Vitrina · Files you own. Stories you share.</span></footer>
     </div>

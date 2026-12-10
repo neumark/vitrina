@@ -1,4 +1,4 @@
-// Source orchestration and canonical catalog ([VIT-4](../tickets/VIT-4.md)).
+// Source orchestration and canonical catalog ([VIT-4](../tickets/VIT-4.md), [VIT-13](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-13.md)).
 import {
   checkConfig,
   compose,
@@ -27,7 +27,12 @@ export async function loadCatalog(
       !target.pathname.startsWith(new URL(".", base).pathname)
     )
       throw new Error("Catalog pointer escapes release directory");
-    return validate("catalog", JSON.parse(await ctx.request(target.href)));
+    const catalog = validate('catalog', JSON.parse(await ctx.request(target.href)));
+    if (!pointer.suggestionsUrl) return catalog;
+    const suggestions = new URL(pointer.suggestionsUrl, base);
+    if (suggestions.origin !== new URL(base).origin || !suggestions.pathname.startsWith(new URL('.', base).pathname))
+      throw new Error('Suggestion pointer escapes release directory');
+    return { ...catalog, suggestionsUrl: suggestions.href };
   }
   const metadataSchema =
     typeof config.metadataSchema === "string"

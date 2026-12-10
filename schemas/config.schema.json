@@ -301,6 +301,10 @@
         "sort": {
           "type": "string",
           "minLength": 1
+        },
+        "browseDate": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "required": [],

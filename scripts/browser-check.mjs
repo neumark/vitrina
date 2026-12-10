@@ -57,6 +57,10 @@ try {
   await page.goto(origin);
   await page.locator("article").waitFor();
   assert.equal(await page.locator("article").count(), 1);
+  await page.getByRole('searchbox').fill('small');
+  await page.locator('.suggestions a').waitFor();
+  assert.match(await page.locator('.suggestions a').first().innerText(), /A small beginning/);
+  await page.getByRole('searchbox').fill('');
   await page.getByRole("searchbox").fill("nothing-matches");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await page.getByText("No files match.", { exact: false }).waitFor();

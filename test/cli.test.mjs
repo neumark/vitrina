@@ -10,6 +10,7 @@ import {
   bake,
 } from "../src/node-tools.mjs";
 import { loadCatalog } from "../src/catalog.mjs";
+import { validateSuggestions } from '../src/suggestions.mjs';
 const base = "https://e.test/";
 const config = {
   version: 1,
@@ -95,7 +96,10 @@ test("snapshots preserve records and failed bakes retain the previous pointer", 
           ),
       },
     );
-    assert.deepEqual(baked, catalog);
+    const { suggestionsUrl, ...bakedCatalog } = baked;
+    assert.deepEqual(bakedCatalog, catalog);
+    assert.match(suggestionsUrl, /\/suggestions\.json$/);
+    await validateSuggestions(JSON.parse(await readFile(join(dir, pointer.suggestionsUrl), 'utf8')), catalog, config);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

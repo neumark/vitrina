@@ -1,4 +1,4 @@
-// Data-only credentials, snapshots and immutable bakes ([VIT-6](../tickets/VIT-6.md), [VIT-16](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-16.md)).
+// Data-only credentials, snapshots and immutable bakes ([VIT-6](../tickets/VIT-6.md), [VIT-16](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-16.md), [VIT-13](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-13.md)).
 import { readFile, mkdir, writeFile, rename, rm } from "node:fs/promises";
 import { dirname, resolve, join } from "node:path";
 import { randomUUID, createHash } from "node:crypto";
@@ -7,6 +7,7 @@ import { checkConfig, resolveRuntimeConfig, validate } from "./core.mjs";
 import { context, loadDirectory, parseHTML } from "./sources.mjs";
 import { descriptionRecords } from "./descriptions.mjs";
 import { loadCatalog } from "./catalog.mjs";
+import { buildSuggestions } from './suggestions.mjs';
 export async function readCredentials(path = ".env") {
   let values;
   try {
@@ -227,9 +228,11 @@ export async function bake(
     }
     validate("catalog", catalog);
     await atomicJSON(join(release, "catalog.json"), catalog);
+    await atomicJSON(join(release, 'suggestions.json'), await buildSuggestions(catalog, config));
     await atomicJSON(join(resolve(out), "current.json"), {
       version: 1,
       catalogUrl: `releases/${id}/catalog.json`,
+      suggestionsUrl: `releases/${id}/suggestions.json`,
     });
     return {
       release: id,

@@ -10,6 +10,10 @@
       "type": "string",
       "minLength": 1
     },
+    "suggestionsUrl": {
+      "type": "string",
+      "minLength": 1
+    },
     "$schema": {
       "type": "string"
     }
