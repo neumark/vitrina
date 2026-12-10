@@ -13,7 +13,7 @@ test('npm package includes executable and browser build assets', () => {
     cwd: root, encoding: 'utf8', timeout: 30000,
   }));
   const files = new Map(pack.files.map(file => [file.path, file]));
-  for (const name of ['bin/vitrina.mjs', 'src/build.mjs', 'src/indexer.mjs', 'src/fulltext.mjs', 'web/app.tsx', 'web/fulltext-worker.ts', 'src/ui-model.ts', 'web/index.html', 'web/style.css', 'schemas/config.schema.json'])
+  for (const name of ['bin/vitrina.mjs', 'src/build.mjs', 'src/indexer.mjs', 'src/deploy.mjs', 'src/fulltext.mjs', 'web/app.tsx', 'web/fulltext-worker.ts', 'src/ui-model.ts', 'web/index.html', 'web/style.css', 'schemas/config.schema.json'])
     assert.ok(files.has(name), `missing packaged ${name}`);
   assert.ok(files.get('bin/vitrina.mjs').mode & 0o111, 'CLI is not executable');
   assert.ok(![...files.keys()].some(path => /(^|\/)(\.env|node_modules|dist|tickets)(\/|$)/.test(path)));
@@ -43,4 +43,8 @@ test('CLI builds an external instance using only package assets', async () => {
   const index = JSON.parse(execFileSync(process.execPath, [join(root, 'bin/vitrina.mjs'), 'index', '--config', 'config.json', '--out', 'dist/data'], { cwd: fixture, encoding: 'utf8', timeout: 30000 }));
   assert.equal(index.items, 1);
   assert.match(await readFile(join(fixture, 'dist/data/current.json'), 'utf8'), /browseUrl/);
+  const deploy = JSON.parse(execFileSync(process.execPath, [join(root, 'bin/vitrina.mjs'), 'deploy', '--config', 'config.json', '--out', 'dist', '--app-path', '/vitrina/'], { cwd: fixture, encoding: 'utf8', timeout: 30000 }));
+  assert.equal(deploy.dryRun, true);
+  assert.equal(deploy.activated, false);
+  assert.ok(deploy.paths.some(path => path.endsWith('/catalog.json')));
 });

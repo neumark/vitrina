@@ -6,11 +6,12 @@ import { buildInstallation } from '../src/build.mjs';
 import { generateMetadata } from '../src/metadata.mjs';
 import { planUpload, applyUpload } from '../src/upload.mjs';
 import { buildIndex } from '../src/indexer.mjs';
+import { deploy } from '../src/deploy.mjs';
 const [command, ...args] = process.argv.slice(2),
   options = { tags: [] };
 try {
   if (args.includes('--help') || command === 'help') {
-    console.log("Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload|index> --config config.json [--base-url URL for offline source fetching]\nmetadata: --file PATH [--message TEXT] [--title TITLE] [--summary TEXT] [--tag TAG]... [--transcript PATH] [--analyze|--no-agent] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply]. Dry run by default; --apply transfers media and stages local OKF, not remote metadata.\nindex: [--out dist/data] [--dry-run]. Inventories physical storage and builds local release assets only; no remote writes.\nReview metadata before publishing. Text/PDF or supplied-transcript analysis sends attached content to the configured agent/model unless --no-agent is explicit; --transcript does not transcribe video. Deploy is not implemented yet.");
+    console.log("Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload|index|deploy> --config config.json [--base-url URL for offline source fetching]\nmetadata: --file PATH [--message TEXT] [--title TITLE] [--summary TEXT] [--tag TAG]... [--transcript PATH] [--analyze|--no-agent] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply]. Dry run by default; --apply transfers media and stages local OKF, not remote metadata.\nindex: [--out dist/data] [--dry-run]. Inventories physical storage and builds local release assets only.\ndeploy: [--out dist] [--app-path /vitrina/] [--apply]. Dry run by default; --apply stages immutable app/data only and does NOT activate the live site.\nReview metadata before publishing. Text/PDF or supplied-transcript analysis sends attached content to the configured agent/model unless --no-agent is explicit; --transcript does not transcribe video.");
     process.exit(0);
   }
   for (let i = 0; i < args.length; i++) {
@@ -23,7 +24,7 @@ try {
       continue;
     }
     if (
-      !["--config", "--env", "--source", "--out", "--public-url", "--base-url", "--file", "--message", "--title", "--summary", "--transcript", "--proposal", "--directory"].includes(
+      !["--config", "--env", "--source", "--out", "--public-url", "--base-url", "--file", "--message", "--title", "--summary", "--transcript", "--proposal", "--directory", "--app-path"].includes(
         args[i],
       ) ||
       !args[i + 1]
@@ -31,9 +32,9 @@ try {
       throw new Error("Invalid arguments");
     options[args[i].slice(2)] = args[++i];
   }
-  if (!["check", "doctor", "snapshot", "bake", "build", "metadata", "upload", "index"].includes(command)) {
+  if (!["check", "doctor", "snapshot", "bake", "build", "metadata", "upload", "index", "deploy"].includes(command)) {
     console.log(
-      "Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload|index> --config config.json\nmetadata: --file PATH [--message TEXT] [--tag TAG]... [--transcript PATH] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply] (dry run by default; --apply transfers media and stages local OKF only)\nindex: [--out dist/data] [--dry-run] (local release preparation only)",
+      "Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload|index|deploy> --config config.json\nmetadata: --file PATH [--message TEXT] [--tag TAG]... [--transcript PATH] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply] (media and local OKF staging)\nindex: [--out dist/data] [--dry-run] (local release)\ndeploy: [--out dist] [--app-path /vitrina/] [--apply] (immutable staging only; no live activation)",
     );
     process.exitCode = command && command !== 'help' ? 1 : 0;
   } else if (command === 'build') {
@@ -65,6 +66,10 @@ try {
     if (options.source || options.env || options['public-url'] || options['base-url'] || options.apply || options.file || options.proposal || options.directory || options.tags.length || options.analyze || options['no-agent'])
       throw new Error('Unsupported index option');
     console.log(JSON.stringify({ ok: true, ...(await buildIndex(options.config || 'config.json', options.out || 'dist/data', { dryRun: Boolean(options['dry-run']) })) }));
+  } else if (command === 'deploy') {
+    if (options.source || options.env || options['public-url'] || options['base-url'] || options.file || options.proposal || options.directory || options.tags.length || options.analyze || options['no-agent'] || (options.apply && options['dry-run']))
+      throw new Error('Unsupported deploy option');
+    console.log(JSON.stringify({ ok: true, ...(await deploy(options.config || 'config.json', options.out || 'dist', { appPath: options['app-path'], apply: Boolean(options.apply) })) }));
   } else {
     const { config, configURL, fetcher } = await readInstallation(
       options.config || "config.json",

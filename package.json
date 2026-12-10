@@ -22,7 +22,8 @@
     "./metadata": "./src/metadata.mjs",
     "./upload": "./src/upload.mjs",
     "./suggestions": "./src/suggestions.mjs",
-    "./indexer": "./src/indexer.mjs"
+    "./indexer": "./src/indexer.mjs",
+    "./deploy": "./src/deploy.mjs"
   },
   "files": [
     "bin/",

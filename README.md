@@ -25,7 +25,7 @@ npx --no-install vitrina check --config config.json
 npx --no-install vitrina build --config config.json --out dist
 ```
 
-`build` resolves application assets from the installed package and the config/output paths from the instance directory. The CLI also provides read-only `doctor`, `snapshot` and local `bake`. `index` prepares a local catalog release; `deploy` is **not yet implemented**. Do not rely on this CLI to publish app assets. Pin a commit that actually contains the packaged CLI; an uncommitted local checkout is not an installable release.
+`build` resolves application assets from the installed package and the config/output paths from the instance directory. The CLI also provides read-only `doctor`, `snapshot` and local `bake`. `index` prepares a local catalog release; `deploy` previews or stages immutable app/data files, but **does not activate the live site**. Pin a commit that actually contains the packaged CLI; an uncommitted local checkout is not an installable release.
 
 `metadata` prepares a reviewable proposal without uploading anything:
 
@@ -56,6 +56,8 @@ npx --no-install vitrina index --config config.json --out dist/data
 ```
 
 `index` reads the configured physical storage via SSH/rsync (or a local test transport), joins Git-owned OKF, and strictly fails on missing child indexes or incomplete inventory. It writes versioned `catalog.json`, `browse.json`, `suggestions.json`, optional `fulltext.sqlite`, and a local `data/current.json` pointer last; it also sets `catalogUrl` in staged `dist/config.json`. It **does not upload or activate** any of these assets. Direct media and unindexed files remain in the physical inventory. The current CLI supports this family-style physical+OKF composition; other source combinations remain supported by the older `bake` command.
+
+`vitrina deploy --config config.json --out dist --app-path /vitrina/` is a read-only remote dry-run listing exact immutable app/data destinations. An explicit `--apply` uploads and verifies only those versioned assets; it does not switch the mutable catalog pointer or the live `index.html`, so the prior site remains unchanged. A reviewed `site.basePath` can replace `--app-path` after migrating legacy config. Shell activation, compatibility checks and rollback are VIT-28 work; do not describe staging alone as a deployed site. The remote transport uses the instance's `operator.storage` without a required SMB mount or `--delete`.
 
 ## Set up your library
 
