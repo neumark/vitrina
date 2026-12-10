@@ -13,3 +13,9 @@ The implementation is tested with isolated synthetic fixtures; no BJJ data or cr
 - No new live Storage Box installation or public Google sources were configured. The owner's confirmed BJJ behavior informed source transport; production checks remain installation-specific.
 
 Run `npm run test:browser` in an environment permitting Chromium and localhost sockets. It serves the built demo, checks loading/search/item navigation at desktop and mobile widths, captures a screenshot under `.vitrina/`, and reports page errors. Real media playback/seek and authenticated Storage Box/public Google checks still belong to the setup runbook.
+
+## Update (2026-12-10)
+
+Package dependencies installed from npm, and upstream `npm test`, `npm run build`, `npm run check` (including TypeScript typecheck) and `npm run test:browser` passed. The Playwright check exercises two localhost host aliases, React folder/search navigation, theme persistence/system changes, 320px reflow, hostile description sanitization and refresh fallback. A separate clean instance fixture installed the Git-pinned package and passed its test/build/check commands. These checks do not establish live Storage Box playback or deployment.
+
+OpenCode V2 `--file` integration was attempted only with a synthetic text fixture and a no-tools temporary agent profile. The configured provider returned HTTP 403 (subscription ended) before producing model output. Thus real text/PDF attachment support, JSON event output from a successful model call and denial behavior under a malicious attachment remain **unverified**. Synthetic harness tests pass, but are not a substitute. npm `whoami` returned E401; no npm package was published.

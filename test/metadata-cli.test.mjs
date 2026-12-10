@@ -71,7 +71,18 @@ test('rejects malicious, malformed and stalled agent output', async () => {
 test('parses OpenCode V2 text events without executing their contents', async () => {
   const { dir } = await fixture();
   const script = join(dir, 'events.mjs');
-  await writeFile(script, `console.log(JSON.stringify({type:'text',part:{text:JSON.stringify({title:'From agent',tags:[]})}}));`);
+  await writeFile(script, `const config=JSON.parse(await (await import('node:fs/promises')).readFile('.opencode/opencode.json','utf8')); if(!config.agents['vitrina-metadata'].permissions.some(p=>p.action==='*'&&p.effect==='deny')||!config.policies.some(p=>p.action==='tool.use'&&p.effect==='deny')) process.exit(2); console.log(JSON.stringify({type:'text',part:{text:JSON.stringify({title:'From agent',tags:[]})}}));`);
   const result = await runHarness({ command: [process.execPath, script], protocol: 'opencode-v2', timeoutMs: 2000 }, join(dir, 'note.txt'), 'test', dir);
   assert.equal(result.title, 'From agent');
+});
+
+test('reports provider authentication failures without echoing provider response data', async () => {
+  const { dir } = await fixture();
+  const script = join(dir, 'auth-error.mjs');
+  await writeFile(script, `console.log(JSON.stringify({type:'error',error:{type:'provider.auth',status:403,message:'synthetic-secret-provider-response'}})); process.exitCode=1;`);
+  let error;
+  try { await runHarness({ command: [process.execPath, script], protocol: 'opencode-v2', timeoutMs: 2000 }, join(dir, 'note.txt'), 'test', dir); }
+  catch (caught) { error = caught; }
+  assert.match(error.message, /authentication failed \(HTTP 403\)/);
+  assert.doesNotMatch(error.message, /synthetic-secret-provider-response/);
 });
