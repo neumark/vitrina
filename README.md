@@ -29,6 +29,8 @@ npx --no-install vitrina build --config config.json --out dist
 
 **Proposed, not yet implemented:** [`vitrina install-skills` and the upload/find workflows](specs/agent-skills.md), with an [adversarial self-review](specs/agent-skills-review.md). The published 0.1.0 CLI does not have these skills or media converters; implementation is tracked by upstream VIT-31–VIT-39.
 
+Future npm releases use [GitHub OIDC trusted publishing](docs/publishing.md). The workflow requires matching npm package-side trust settings and an approved GitHub Release; committing it does not publish a version.
+
 `metadata` prepares a reviewable proposal without uploading anything:
 
 ```sh

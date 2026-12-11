@@ -33,3 +33,7 @@ Later on 2026-12-10, npm login succeeded under `neumark`; publication was intent
 ## npm release — 2026-12-11
 
 After the full CLI gates passed, the owner completed npm's browser-based one-time authentication and published public `@neumark/vitrina@0.1.0` from upstream commit `7c603da`. Registry metadata confirms the `vitrina` bin mapping and SHA-512 integrity `sha512-4Zg+xFbRMu2ZRXxu/gkXuR7EXTKgr5x0SaHL35EuhsziCwYxoZpshvGDb7SC0IBbs+B/tCqQ0euQsgVOH9eadA==`. A 42-file tarball was audited for family media, credentials, operator paths and staging files; an actual registry tarball and a fresh `npm ci` installed successfully. The family instance now pins the exact registry version and integrity. No family media or site was deployed; live HTTP 404/401 and the existing-media move remain separate work.
+
+## Trusted-publishing workflow — 2026-12-11
+
+The new `.github/workflows/publish-npm.yml` is statically parsed and checked for release-only triggering, verified tag/package/repository identity, main ancestry, tokenless publish and job-scoped OIDC permission. Local npm test (65), build, check and Playwright browser fixtures passed. **GitHub-hosted Ubuntu execution and npm OIDC authentication have not been exercised**; they require the matching npm trusted-publisher record, GitHub `npm` environment and a future unused version/release. Committing this workflow did not publish or deploy anything.
