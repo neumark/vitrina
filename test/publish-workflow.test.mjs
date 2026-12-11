@@ -29,3 +29,13 @@ test('npm trusted-publishing workflow is gated, tokenless and limited to the pub
   assert.equal(pkg.name, '@neumark/vitrina');
   assert.equal(pkg.repository.url, 'git+https://github.com/neumark/vitrina.git');
 });
+
+test('manual browser verification cannot publish or request OIDC credentials', async () => {
+  const source = await readFile(new URL('../.github/workflows/verify-browser.yml', import.meta.url), 'utf8');
+  const workflow = parse(source);
+  assert.ok(Object.hasOwn(workflow.on, 'workflow_dispatch'));
+  assert.deepEqual(workflow.permissions, { contents: 'read' });
+  assert.equal(workflow.jobs.browser['runs-on'], 'ubuntu-24.04');
+  assert.match(source, /npm run test:browser/);
+  assert.doesNotMatch(source, /id-token:|npm publish|secrets\./);
+});

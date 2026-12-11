@@ -181,9 +181,10 @@ try {
   await page.getByRole('combobox', { name: 'Theme' }).selectOption('light');
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
   assert.ok(await contrast() >= 4.5);
-  await page.getByRole('combobox', { name: 'Theme' }).focus();
-  await page.keyboard.press('d');
-  await page.keyboard.press('Enter');
+  const themeSwitch = page.getByRole('combobox', { name: 'Theme' });
+  await themeSwitch.focus();
+  await page.keyboard.press('d'); // Explicit keyboard shortcut, independent of OS-native select menus.
+  assert.equal(await themeSwitch.inputValue(), 'dark', 'keyboard did not select the Dark option');
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   await page.setViewportSize({ width: 320, height: 844 });
   assert.equal(

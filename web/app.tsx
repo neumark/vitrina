@@ -161,6 +161,11 @@ function App() {
   const workerRef = useRef<Worker | null>(null);
   const requestId = useRef(0);
 
+  function chooseTheme(choice: ThemeChoice) {
+    setTheme(choice);
+    try { localStorage.setItem('vitrina-theme', choice); } catch { /* private browsing */ }
+  }
+
   async function reload() {
     if (busyRef.current) return;
     busyRef.current = true;
@@ -245,11 +250,13 @@ function App() {
     <a className="skip" href="#content">Skip to content</a>
     <div className="shell">
       <header className="topbar"><a href="#/" className="brand"><span className="brand-mark" aria-hidden="true">V</span><span id="site-name">{config?.site.name || 'Vitrina'}</span></a>
-        <label className="theme-switch">Theme<select aria-label="Theme" value={theme} onChange={event => {
-          const choice = event.target.value as ThemeChoice;
-          setTheme(choice);
-          try { localStorage.setItem('vitrina-theme', choice); } catch { /* private browsing */ }
-        }}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+        <label className="theme-switch">Theme<select aria-label="Theme" value={theme}
+          onChange={event => chooseTheme(event.target.value as ThemeChoice)}
+          onKeyDown={event => {
+            if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+            const choice = event.key.toLowerCase() === 'd' ? 'dark' : event.key.toLowerCase() === 'l' ? 'light' : event.key.toLowerCase() === 's' ? 'system' : null;
+            if (choice) { event.preventDefault(); chooseTheme(choice); }
+          }}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
         <button id="refresh" type="button" disabled={busy} onClick={() => void reload()}>Refresh collection</button></header>
       <main id="content" tabIndex={-1}>{catalog && config
         ? pathname === '/file'
