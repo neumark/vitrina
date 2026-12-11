@@ -43,6 +43,18 @@ jobs:
           '
           test "$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")" = "$GITHUB_SHA"
           git merge-base --is-ancestor HEAD origin/main
+      - name: Reject local links in the release lockfile
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
+            const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+            if (lock.version !== pkg.version || Object.entries(lock.packages).some(([path, item]) =>
+              item.link || (item.resolved && !item.resolved.startsWith("https://registry.npmjs.org/")))) {
+              console.error("Release lockfile contains a local link or non-registry resolution");
+              process.exit(1);
+            }
+          '
       - run: npm ci
       - run: npm test
       - run: npm run build

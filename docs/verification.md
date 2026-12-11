@@ -37,3 +37,7 @@ After the full CLI gates passed, the owner completed npm's browser-based one-tim
 ## Trusted-publishing workflow — 2026-12-11
 
 The new `.github/workflows/publish-npm.yml` is statically parsed and checked for release-only triggering, verified tag/package/repository identity, main ancestry, tokenless publish and job-scoped OIDC permission. Local npm test (65), build, check and Playwright browser fixtures passed. **GitHub-hosted Ubuntu execution and npm OIDC authentication have not been exercised**; they require the matching npm trusted-publisher record, GitHub `npm` environment and a future unused version/release. Committing this workflow did not publish or deploy anything.
+
+## First OIDC release attempt — 2026-12-11
+
+The owner configured npm's trusted publisher, and GitHub's `npm` environment was created with required owner review and a `v*` tag policy. GitHub Release `v0.1.1` passed checkout, tag/main checks and `npm ci` but failed unit tests before the publish job: the existing lockfile had local symlink resolutions (`link: true`) to other checkouts/npm caches, so a clean Ubuntu install produced broken dependencies. **npm 0.1.1 was not published.** For the next attempt, the lockfile was regenerated from only `package.json` in an isolated directory and checked to contain registry tarball resolutions with no links. A clean exported checkout installed with `npm ci` and passed all 65 unit tests, build, check and browser fixtures locally. GitHub-hosted execution and OIDC publication remain unverified until the next release.

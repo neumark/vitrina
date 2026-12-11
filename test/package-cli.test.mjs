@@ -8,6 +8,14 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
+test('release lockfile resolves dependencies from the registry, not local symlinks', async () => {
+  const lock = JSON.parse(await readFile(join(root, 'package-lock.json'), 'utf8'));
+  for (const [path, entry] of Object.entries(lock.packages)) {
+    assert.notEqual(entry.link, true, `local link in ${path}`);
+    if (entry.resolved) assert.match(entry.resolved, /^https:\/\/registry\.npmjs\.org\//, `non-registry dependency in ${path}`);
+  }
+});
+
 test('npm package includes executable and browser build assets', () => {
   const [pack] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json'], {
     cwd: root, encoding: 'utf8', timeout: 30000,

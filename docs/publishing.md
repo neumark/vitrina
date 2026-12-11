@@ -10,7 +10,7 @@ The tokenless workflow is [`.github/workflows/publish-npm.yml`](../.github/workf
 
 ## Release procedure
 
-1. Bump `package.json` **and** `package-lock.json` to an unused stable version above the published release. Review the diff, run `npm test`, `npm run build`, `npm run check` and `npm run test:browser`, and verify `npm pack --dry-run --json` contains only intended public files.
+1. Bump `package.json` **and** `package-lock.json` to an unused stable version above the published release. Generate the lockfile in a clean environment: the first OIDC attempt failed because the old lockfile recorded local symlinks. `test/package-cli.test.mjs` now rejects any `link: true` or non-registry resolution. Review the diff, run `npm test`, `npm run build`, `npm run check` and `npm run test:browser`, and verify `npm pack --dry-run --json` contains only intended public files.
 2. Merge that version to protected `main`, tag **that commit** as `vX.Y.Z`, push the tag and publish a non-prerelease GitHub Release for it. Publishing the release triggers the workflow; pushing a tag alone does not. Do not use `workflow_dispatch` or run `npm publish` on arbitrary pull requests.
 3. Inspect the Actions verify/publish jobs. Confirm `npm view @neumark/vitrina@X.Y.Z version dist.integrity bin --json` and provenance on the package page. Update any instance's exact dependency and lockfile integrity in a separate reviewed change. A successful npm release does **not** deploy an instance or upload family media.
 

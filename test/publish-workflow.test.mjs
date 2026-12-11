@@ -23,6 +23,7 @@ test('npm trusted-publishing workflow is gated, tokenless and limited to the pub
     assert.ok(job.steps.some(step => step.with?.['node-version'] === '24' && step.with?.['package-manager-cache'] === false));
   }
   assert.match(source, /npm run test:browser/);
+  assert.match(source, /Reject local links in the release lockfile/);
   assert.match(source, /npm publish --access public --ignore-scripts/);
   assert.doesNotMatch(source, /secrets\.|NODE_AUTH_TOKEN:|NPM_TOKEN:/);
   assert.equal(pkg.name, '@neumark/vitrina');
