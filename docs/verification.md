@@ -29,3 +29,7 @@ Later on 2026-12-10, npm login succeeded under `neumark`; publication was intent
 ## Release browser fixture — 2026-12-11
 
 `npm run test:browser` now includes a synthetic local-storage release fixture. It stages and activates two immutable app/data releases, opens each under both `127.0.0.1` and `localhost`, confirms the older release remains pinned to one file while the new entry shows two, checks a deep-link hash, then verifies a manual rollback restores the old entry under both aliases. Unit tests inject failures at data and shell staging boundaries and confirm the prior entry and unrelated media survive. No family site was activated, and real-host HTTP 404/401 remains unresolved.
+
+## npm release — 2026-12-11
+
+After the full CLI gates passed, the owner completed npm's browser-based one-time authentication and published public `@neumark/vitrina@0.1.0` from upstream commit `7c603da`. Registry metadata confirms the `vitrina` bin mapping and SHA-512 integrity `sha512-4Zg+xFbRMu2ZRXxu/gkXuR7EXTKgr5x0SaHL35EuhsziCwYxoZpshvGDb7SC0IBbs+B/tCqQ0euQsgVOH9eadA==`. A 42-file tarball was audited for family media, credentials, operator paths and staging files; an actual registry tarball and a fresh `npm ci` installed successfully. The family instance now pins the exact registry version and integrity. No family media or site was deployed; live HTTP 404/401 and the existing-media move remain separate work.
