@@ -197,6 +197,12 @@ try {
     path: ".vitrina/mobile-preview.png",
     fullPage: true,
   });
+  assert.deepEqual(await page.locator('link[rel="icon"]').evaluateAll(links => links.map(link => link.getAttribute('sizes'))), ['16x16', '32x32']);
+  for (const name of ['favicon-16.png', 'favicon-32.png']) {
+    const response = await page.request.get(origin + '/' + name);
+    assert.equal(response.status(), 200);
+    assert.equal((await response.body()).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  }
   const searchPage = await browser.newPage();
   searchPage.on('pageerror', error => errors.push(error.message));
   await searchPage.goto(origin + '/?config=fulltext-config.json');

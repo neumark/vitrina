@@ -1,4 +1,4 @@
-// Builds an installation using package-owned assets ([VIT-8](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-8.md), [VIT-21](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-21.md)).
+// Builds an installation using package-owned assets ([VIT-8](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-8.md), [VIT-17](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-17.md), [VIT-21](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-21.md)).
 import { build } from 'esbuild';
 import { cp, mkdir, readFile, rm, writeFile, lstat, realpath } from 'node:fs/promises';
 import { resolve, join, dirname, relative, sep } from 'node:path';
@@ -35,6 +35,8 @@ export async function buildInstallation({ configPath, out = 'dist' } = {}) {
   await cp(join(dirname(require.resolve('@sqlite.org/sqlite-wasm/package.json')), 'LICENSE.md'), join(output, 'sqlite3.LICENSE.md'));
   await cp(asset('../web/index.html'), join(output, 'index.html'));
   await cp(asset('../web/style.css'), join(output, 'style.css'));
+  for (const name of ['favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png'])
+    await cp(asset('../web/' + name), join(output, name));
   await cp(asset('../schemas'), join(output, 'schemas'), { recursive: true });
   if (config) {
     for (const name of ['welcome.wav', 'files.json', 'descriptions.json'])

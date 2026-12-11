@@ -21,7 +21,7 @@ async function fixture() {
   await writeFile(join(root, 'config.json'), JSON.stringify(config));
   const { operator, ...publicConfig } = config;
   await writeFile(join(dist, 'config.json'), JSON.stringify({ ...publicConfig, catalogUrl: '/vitrina/data/current.json' }));
-  for (const name of ['app.js', 'fulltext-worker.js', 'sqlite3.wasm', 'sqlite3.LICENSE.md', 'style.css', 'index.html'])
+  for (const name of ['app.js', 'fulltext-worker.js', 'sqlite3.wasm', 'sqlite3.LICENSE.md', 'style.css', 'favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png', 'index.html'])
     await writeFile(join(dist, name), `synthetic ${name}`);
   for (const name of schemaNames) await writeFile(join(dist, name), '{}');
   const catalog = { version: 1, builtAt: '2026-12-10T00:00:00Z', diagnostics: [], sources: [], items: [{ path: '/bare.mp4', metadata: {}, provenance: {} }] };
@@ -40,7 +40,7 @@ async function fixture() {
 test('dry-run lists exact immutable app/data assets without changing the live pointer', async () => {
   const { root, storage, dist } = await fixture();
   const plan = await planDeploy(join(root, 'config.json'), dist);
-  assert.equal(plan.entries.length, 18);
+  assert.equal(plan.entries.length, 21);
   assert.equal(plan.entries.at(-1).name, 'index.html');
   const preview = await deploy(join(root, 'config.json'), dist);
   assert.equal(preview.dryRun, true);
@@ -53,7 +53,7 @@ test('staging retries safely and refuses conflicting immutable remote bytes', as
   const { root, storage, dist } = await fixture();
   const first = await deploy(join(root, 'config.json'), dist, { apply: true });
   assert.equal(first.activated, false);
-  assert.equal(first.staged.length, 18);
+  assert.equal(first.staged.length, 21);
   assert.equal((await deploy(join(root, 'config.json'), dist, { apply: true })).staged.length, 0);
   assert.equal(await readFile(join(storage, 'video.mp4'), 'utf8'), 'contributor media');
   assert.equal(await readFile(join(storage, 'vitrina/data/current.json'), 'utf8'), 'previous live pointer');
@@ -165,7 +165,7 @@ test('manual rollback verifies retained app/data and restores an earlier app ent
 });
 
 test('failures at data and shell staging boundaries preserve the prior entry', async () => {
-  for (const failAt of Array.from({ length: 18 }, (_, index) => index + 1)) {
+  for (const failAt of Array.from({ length: 21 }, (_, index) => index + 1)) {
     const { root, storage, dist } = await fixture();
     let writes = 0;
     const staged = new Map([['/vitrina/index.html', Buffer.from('previous live entry')]]);

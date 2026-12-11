@@ -74,7 +74,7 @@ export async function planDeploy(configPath = 'config.json', distPath = 'dist', 
     ...(pointer.fullTextUrl ? { fullTextUrl: 'fulltext.sqlite' } : {}),
   }, null, 2) + '\n');
   data.push({ name: `releases/${dataId}/current.json`, file: null, bytes: pinnedPointer, digest: sha(pinnedPointer) });
-  const appNames = ['app.js', 'fulltext-worker.js', 'sqlite3.wasm', 'sqlite3.LICENSE.md', 'style.css', 'config.json', ...schemas];
+  const appNames = ['app.js', 'fulltext-worker.js', 'sqlite3.wasm', 'sqlite3.LICENSE.md', 'style.css', 'favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png', 'config.json', ...schemas];
   if (typeof config.metadataSchema === 'string' && !/^[a-z][a-z0-9+.-]*:/i.test(config.metadataSchema)) appNames.push(safePath(config.metadataSchema));
   appNames.push('index.html');
   const app = [];
@@ -274,7 +274,7 @@ export async function rollback(configPath, appId, options = {}) {
       finally { db.close(); }
     } finally { await rm(work, { recursive: true, force: true }); }
   }
-  const appAssets = ['app.js', 'fulltext-worker.js', 'sqlite3.wasm', 'sqlite3.LICENSE.md', 'style.css', 'config.json', ...schemas];
+  const appAssets = ['app.js', 'fulltext-worker.js', 'sqlite3.wasm', 'sqlite3.LICENSE.md', 'style.css', 'favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png', 'config.json', ...schemas];
   if (typeof targetConfig.metadataSchema === 'string' && !/^[a-z][a-z0-9+.-]*:/i.test(targetConfig.metadataSchema)) appAssets.push(safePath(targetConfig.metadataSchema));
   appAssets.push('index.html');
   const appHash = createHash('sha256');

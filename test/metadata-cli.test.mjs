@@ -78,14 +78,21 @@ test('rejects malicious, malformed and stalled agent output', async () => {
   await assert.rejects(runHarness({ command: [process.execPath, '-e', 'setInterval(()=>{},1000)'], protocol: 'json-stdio', timeoutMs: 30 }, file, 'test', dir), /timed out/);
   await writeFile(join(dir, 'clip.mp4'), 'video');
   await assert.rejects(generateMetadata({ configPath: join(dir, 'config.json'), file: join(dir, 'clip.mp4'), transcript: join(dir, 'missing.txt') }));
+  config.operator = undefined;
+  await writeFile(join(dir, 'config.json'), JSON.stringify(config));
+  const unsupported = join(dir, 'binary.docx');
+  await writeFile(unsupported, 'synthetic binary placeholder');
+  await assert.rejects(generateMetadata({ configPath: join(dir, 'config.json'), file: unsupported }), /Unsupported OpenCode attachment format/);
 });
 
 test('parses OpenCode V2 text events without executing their contents', async () => {
   const { dir } = await fixture();
   const script = join(dir, 'events.mjs');
-  await writeFile(script, `const config=JSON.parse(await (await import('node:fs/promises')).readFile('.opencode/opencode.json','utf8')); if(!config.agents['vitrina-metadata'].permissions.some(p=>p.action==='*'&&p.effect==='deny')||!config.policies.some(p=>p.action==='tool.use'&&p.effect==='deny')) process.exit(2); console.log(JSON.stringify({type:'text',part:{text:JSON.stringify({title:'From agent',tags:[]})}}));`);
+  await writeFile(script, `const config=JSON.parse(await (await import('node:fs/promises')).readFile('.opencode/opencode.json','utf8')); if(process.env.PWD!==process.cwd()||!config.agents['vitrina-metadata'].permissions.some(p=>p.action==='*'&&p.effect==='deny')||!config.policies.some(p=>p.action==='tool.use'&&p.effect==='deny')) process.exit(2); console.log(JSON.stringify({type:'text',part:{text:JSON.stringify({title:'From agent',tags:[]})}}));`);
   const result = await runHarness({ command: [process.execPath, script], protocol: 'opencode-v2', timeoutMs: 2000 }, join(dir, 'note.txt'), 'test', dir);
   assert.equal(result.title, 'From agent');
+  await writeFile(script, `console.log(JSON.stringify({type:'tool_use',part:{type:'tool',tool:'shell'}}));console.log(JSON.stringify({type:'text',part:{text:'{"title":"unsafe"}'}}));`);
+  await assert.rejects(runHarness({ command: [process.execPath, script], protocol: 'opencode-v2', timeoutMs: 2000 }, join(dir, 'note.txt'), 'test', dir), /invalid JSON metadata/);
 });
 
 test('reports provider authentication failures without echoing provider response data', async () => {

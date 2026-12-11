@@ -37,7 +37,7 @@ try {
       const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
       const path = resolve(storage, '.' + pathname);
       if (!path.startsWith(storage + sep)) { res.writeHead(403).end(); return; }
-      res.setHeader('content-type', ({ '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.wav': 'audio/wav' })[extname(path)] || 'application/octet-stream');
+      res.setHeader('content-type', ({ '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.wasm': 'application/wasm', '.wav': 'audio/wav' })[extname(path)] || 'application/octet-stream');
       res.end(await readFile(path));
     } catch { res.writeHead(404).end(); }
   });
@@ -51,6 +51,9 @@ try {
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(url);
     await page.locator('.card').first().waitFor();
+    const icon = await page.request.get(new URL('favicon-32.png', page.url()).href);
+    assert.equal(icon.status(), 200);
+    assert.equal((await icon.body()).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
     assert.equal(await page.locator('.card').count(), count);
     await page.locator('.card').filter({ hasText: '/welcome.wav' }).locator('a').first().click();
     await page.locator('audio').waitFor();

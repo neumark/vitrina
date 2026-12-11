@@ -13,7 +13,7 @@ test('npm package includes executable and browser build assets', () => {
     cwd: root, encoding: 'utf8', timeout: 30000,
   }));
   const files = new Map(pack.files.map(file => [file.path, file]));
-  for (const name of ['bin/vitrina.mjs', 'src/build.mjs', 'src/indexer.mjs', 'src/deploy.mjs', 'src/fulltext.mjs', 'web/app.tsx', 'web/fulltext-worker.ts', 'src/ui-model.ts', 'web/index.html', 'web/style.css', 'schemas/config.schema.json'])
+  for (const name of ['bin/vitrina.mjs', 'src/build.mjs', 'src/indexer.mjs', 'src/deploy.mjs', 'src/fulltext.mjs', 'web/app.tsx', 'web/fulltext-worker.ts', 'web/index.html', 'web/favicon-16.png', 'web/favicon-32.png', 'web/apple-touch-icon.png', 'web/style.css', 'schemas/config.schema.json'])
     assert.ok(files.has(name), `missing packaged ${name}`);
   assert.ok(files.get('bin/vitrina.mjs').mode & 0o111, 'CLI is not executable');
   assert.ok(![...files.keys()].some(path => /(^|\/)(\.env|node_modules|dist|tickets)(\/|$)/.test(path)));
@@ -49,6 +49,12 @@ test('CLI builds an external instance using only package assets', async () => {
   await scan(join(fixture, 'dist'));
   assert.deepEqual(JSON.parse(await readFile(join(fixture, 'dist/family-metadata.schema.json'), 'utf8')), { type: 'object' });
   assert.ok((await readFile(join(fixture, 'dist/sqlite3.wasm'))).length > 100_000);
+  for (const [name, size] of [['favicon-16.png', 16], ['favicon-32.png', 32], ['apple-touch-icon.png', 180]]) {
+    const bytes = await readFile(join(fixture, 'dist', name));
+    assert.equal(bytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    assert.equal(bytes.readUInt32BE(16), size);
+    assert.equal(bytes.readUInt32BE(20), size);
+  }
   assert.match(await readFile(join(fixture, 'dist/sqlite3.LICENSE.md'), 'utf8'), /Apache License/);
   await mkdir(join(fixture, 'storage'));
   await mkdir(join(fixture, 'library'));
