@@ -17,15 +17,17 @@ Open `http://localhost:8000/`. The demo includes a generated one-second audio to
 
 ## Use the installable CLI
 
-The upstream package exposes a `vitrina` executable. An instance can install a pinned Git ref or package tarball, then run its local binary without copying Vitrina's `src/`, `web/` or `schemas/`:
+The upstream package exposes a `vitrina` executable. An instance can install the published, pinned package (or a reviewed Git ref for development), then run its local binary without copying Vitrina's `src/`, `web/` or `schemas/`:
 
 ```sh
-  npm install --save-exact 'git+https://github.com/neumark/vitrina.git#<reviewed-commit>'
+npm install --save-exact @neumark/vitrina@0.1.0
 npx --no-install vitrina check --config config.json
 npx --no-install vitrina build --config config.json --out dist
 ```
 
-`build` resolves application assets from the installed package and the config/output paths from the instance directory. The CLI also provides read-only `doctor`, `snapshot` and local `bake`. `index` prepares a local catalog release; `deploy` is a dry-run by default, stages immutable app/data with `--apply`, and switches the live entry only with the additional `--activate` flag. Pin a commit that actually contains the packaged CLI; an uncommitted local checkout is not an installable release.
+`build` resolves application assets from the installed package and the config/output paths from the instance directory. The CLI also provides read-only `doctor`, `snapshot` and local `bake`. `index` prepares a local catalog release; `deploy` is a dry-run by default, stages immutable app/data with `--apply`, and switches the live entry only with the additional `--activate` flag. Pin an exact published version or reviewed Git commit; an uncommitted local checkout is not an installable release.
+
+**Proposed, not yet implemented:** [`vitrina install-skills` and the upload/find workflows](specs/agent-skills.md), with an [adversarial self-review](specs/agent-skills-review.md). The published 0.1.0 CLI does not have these skills or media converters; implementation is tracked by upstream VIT-31–VIT-39.
 
 `metadata` prepares a reviewable proposal without uploading anything:
 
