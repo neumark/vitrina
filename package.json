@@ -11,7 +11,7 @@
     "node": ">=22"
   },
   "bin": {
-    "vitrina": "./bin/vitrina.mjs"
+    "vitrina": "bin/vitrina.mjs"
   },
   "exports": {
     "./core": "./src/core.mjs",
