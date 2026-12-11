@@ -36,6 +36,10 @@ test('manual browser verification cannot publish or request OIDC credentials', a
   assert.ok(Object.hasOwn(workflow.on, 'workflow_dispatch'));
   assert.deepEqual(workflow.permissions, { contents: 'read' });
   assert.equal(workflow.jobs.browser['runs-on'], 'ubuntu-24.04');
+  const commands = workflow.jobs.browser.steps.map(step => step.run).filter(Boolean);
+  assert.ok(commands.includes('npm run build'));
+  assert.ok(commands.includes('npm run check'));
+  assert.ok(commands.indexOf('npm run build') < commands.indexOf('npm run check'));
   assert.match(source, /npm run test:browser/);
   assert.doesNotMatch(source, /id-token:|npm publish|secrets\./);
 });
