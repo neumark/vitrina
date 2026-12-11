@@ -16,4 +16,6 @@ The tokenless workflow is [`.github/workflows/publish-npm.yml`](../.github/workf
 
 The workflow file and npm account-side trust record are both required. Creating the YAML alone does not grant GitHub permission to publish, and no new npm release is triggered by committing it. GitHub-hosted runners and npm CLI 11.5.1+ are required; self-hosted runners do not support this npm OIDC flow. If the workflow reports `ENEEDAUTH`, first check the npm trusted-publisher repository, workflow filename, environment and direct-publish permission rather than adding a token.
 
+The first successful trusted publish was [`v0.1.4`](https://github.com/neumark/vitrina/actions/runs/48853228008). Its published npm metadata carries GitHub Actions provenance; see the [verification record](verification.md#first-successful-github-oidc-release--2026-12-11). No persistent npm publish token is configured in this workflow.
+
 Before spending a new immutable release version on browser-gate changes, run the manual, **verification-only** [Ubuntu browser workflow](../.github/workflows/verify-browser.yml) on `main`. It requests only `contents: read`, installs Chromium on Ubuntu 24.04, runs `npm run check` and `npm run test:browser`, and has no publish step or OIDC permission.
