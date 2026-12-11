@@ -18,7 +18,7 @@ test('npm trusted-publishing workflow is gated, tokenless and limited to the pub
   assert.equal(workflow.jobs.publish.permissions['id-token'], 'write');
   assert.equal(workflow.jobs.publish.permissions.contents, 'read');
   for (const job of Object.values(workflow.jobs)) {
-    assert.equal(job['runs-on'], 'ubuntu-latest');
+    assert.equal(job['runs-on'], 'ubuntu-24.04');
     assert.ok(job.steps.every(step => !step.uses || /@[a-f0-9]{40}$/.test(step.uses.split(' ')[0])));
     assert.ok(job.steps.some(step => step.with?.['node-version'] === '24' && step.with?.['package-manager-cache'] === false));
   }
