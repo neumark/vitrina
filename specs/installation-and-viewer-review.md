@@ -32,10 +32,12 @@
 ## Implementation verification
 
 - `npm run test:browser` now exercises a synthetic HTTPS Storage Box release, from packaged archive through deploy and rollback. It checks same-origin WASM, one book card and two available editions, a missing member, stable file links, no JSON catalog fetch during indexed browsing, and Apache fallback only after SQLite failure.
-- `scripts/admin-browser-check.mjs` runs the real wizard React component against the real Node service through a fixture host, including preview, explicit approval, project creation from the packed CLI and reopening in admin mode. The production immediately.run host grant, its actual permission flow and deployment remain gates for VIT-45. The fixture neither changes that host nor bypasses its real capability rules.
+- `scripts/admin-browser-check.mjs` runs the real wizard React component against the real Node service through a fixture host, including preview, explicit approval, project creation from the packed CLI and reopening in admin mode. The production checks below cover the separate host authorization and permission gates.
 
 ## Production pilot
 
 The [host change](https://github.com/immediately-run/immediately-run-site-main/pull/817) binds the mediator call to the reviewed GitHub stage and excludes editor overlays. Normal Chrome sandboxing exposed a real difference from the fixture: native form submission does not run in the contained frame. The wizard now handles button and keyboard actions without submitting a browser form.
 
 The [initial production rollout](https://github.com/immediately-run/deploy/actions/runs/48966301639) passed a real read-only existing-instance connection and Storage Box read check. The real host refused a different mount of the same repository and refused denied browser permission. A Chrome rehearsal using the production headers, candidate host build and candidate mediator completed a new synthetic install with the revised UI. Public GitHub repository reads used the authenticated local `gh` CLI when the anonymous quota was exhausted; the browser did not receive GitHub credentials. The [updated rollout](https://github.com/immediately-run/deploy/actions/runs/48967637686) pins the tested wizard revision.
+
+The updated rollout passed `scripts/admin-production-check.mjs` in Chrome 158 against the live host and mediator: synthetic project creation from a packed CLI, rejection with Chrome permission denied, rejection from a different mount of the same repo, and read-only existing-instance adoption with successful Storage Box read access. No writes to the existing instance or its Storage Box were part of the production verification.
