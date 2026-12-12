@@ -3,6 +3,7 @@
   "version": "0.1.4",
   "private": false,
   "type": "module",
+  "main": "admin/src/entry.tsx",
   "license": "MIT",
   "repository": {
     "type": "git",

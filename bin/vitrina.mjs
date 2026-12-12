@@ -20,10 +20,14 @@ try {
     console.log("index --committed-okf: read from the committed library tree and record the commit, tree and scan time in SQLite.\nprepare-viewer --config config.json --out NEW_DIR: stage the checksum-pinned viewer archive without compiling.");
     console.log("install-skills [--config config.json] [--dry-run]: install the packaged instance skills.");
     console.log("init --directory PATH --settings FILE [--apply]: preview or create an instance.\nadopt --directory PATH: inspect an instance without changing it.\nrefresh [--config config.json] [--out dist]: prepare a committed SQLite catalog.");
-    console.log("install|admin [--directory PATH] [--bundle-ref COMMIT] [--base-url URL]: open the immediately.run wizard.");
+    console.log("install|admin [--directory PATH] [--bundle-ref COMMIT] [--base-url URL] [--read-only]: open the immediately.run wizard.");
     process.exit(0);
   }
   for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--read-only' && command === 'admin') {
+      options['read-only'] = true;
+      continue;
+    }
     if (args[i] === '--require-review' && ['deploy', 'rollback'].includes(command)) {
       options['require-review'] = true;
       continue;
@@ -58,12 +62,12 @@ try {
     );
     process.exitCode = command && command !== 'help' ? 1 : 0;
   } else if (command === 'install' || command === 'admin') {
-    if (options.tags.length || Object.keys(options).some(key => !['directory', 'bundle-ref', 'base-url', 'package', 'tags'].includes(key)))
+    if (options.tags.length || Object.keys(options).some(key => !['directory', 'bundle-ref', 'base-url', 'package', 'read-only', 'tags'].includes(key)))
       throw new Error('Unsupported wizard option');
     await launchAdmin({
       mode: command, directory: options.directory || (command === 'install' ? 'vitrina-instance' : process.cwd()),
       revision: options['bundle-ref'] || process.env.VITRINA_ADMIN_BUNDLE_REF,
-      baseURL: options['base-url'], packageArchive: options.package,
+      baseURL: options['base-url'], packageArchive: options.package, readOnly: Boolean(options['read-only']),
     });
   } else if (command === 'init') {
     if (!options.directory || !options.settings || options.tags.length ||

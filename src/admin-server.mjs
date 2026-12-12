@@ -69,7 +69,8 @@ export async function startAdminServer({ directory, mode, baseURL, packageArchiv
     if (action === 'status') return { version: 1, mode: currentMode, root,
       ...(currentMode === 'admin' ? await inspectInstance(root) : {}),
     };
-    if (readOnly) throw new Error('This session allows read-only inspection');
+    if (readOnly && !['check-sources', 'check-inventory', 'index-status'].includes(action))
+      throw new Error('This session allows read-only inspection');
     if (currentMode === 'install') {
       if (action === 'plan-install') {
         const settings = installSettings(input);

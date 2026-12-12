@@ -64,7 +64,7 @@ try {
   if (adopted) {
     await page.getByRole('button', { name: 'Index freshness' }).waitFor();
     assert.equal(await page.getByRole('heading', { level: 2 }).count(), 1);
-    await page.getByRole('button', { name: 'Index freshness' }).click();
+    await page.getByRole('button', { name: 'Prepare viewer and catalog' }).click();
     await page.getByRole('alert').getByText('read-only inspection', { exact: false }).waitFor();
     console.log('Fixture host: displayed the selected real instance in read-only mode; no Storage Box request was made.');
   } else {
