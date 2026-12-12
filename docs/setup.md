@@ -26,7 +26,7 @@ Reopen admin without `--read-only` after reviewing the target. Start with a new 
 
 ## Production pilot
 
-The public `npx` install is waiting for an [application-neutral companion connection](../specs/installation-and-viewer.md#local-companion-boundary), a compatible npm release and a published viewer archive. The [earlier production pilot](../specs/installation-and-viewer-review.md#production-pilot) used a Vitrina-specific grant. The current CLI uses the general encrypted protocol from [platform PR #817](https://github.com/immediately-run/immediately-run-site-main/pull/817) and needs a host that supports it.
+The [earlier production pilot](../specs/installation-and-viewer-review.md#production-pilot) used a Vitrina-specific grant. The quickstart uses the [application-neutral companion connection](../specs/installation-and-viewer.md#local-companion-boundary) and the checksum-pinned viewer release.
 
 Keep the terminal open and the printed connection link private. A browser request for install, staging, activation or rollback only starts a confirmation in that terminal. Check the project or storage target and the plan there before accepting it.
 
