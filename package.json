@@ -1,13 +1,15 @@
 {
   "name": "@neumark/vitrina",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "private": false,
   "type": "module",
+  "main": "admin/src/entry.tsx",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/neumark/vitrina.git"
   },
+  "immediately.run": { "content": ["admin"] },
   "publishConfig": {
     "access": "public"
   },
@@ -36,6 +38,7 @@
     "src/",
     "web/",
     "schemas/",
+    "templates/skills/",
     "examples/demo/",
     "LICENSE",
     "README.md"
@@ -46,7 +49,7 @@
     "vitrina": "node bin/vitrina.mjs",
     "check": "npm run typecheck && node scripts/check-project.mjs",
     "typecheck": "tsc --noEmit",
-    "test:browser": "npm run build && node scripts/browser-check.mjs && node scripts/release-browser-check.mjs"
+    "test:browser": "npm run build && node scripts/browser-check.mjs && node scripts/release-browser-check.mjs && node scripts/admin-browser-check.mjs"
   },
   "dependencies": {
     "@sqlite.org/sqlite-wasm": "3.55.0-build1",
@@ -58,7 +61,8 @@
     "marked": "13.0.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "yaml": "2.9.1"
+    "yaml": "2.9.1",
+    "yauzl": "3.4.0"
   },
   "devDependencies": {
     "@types/react": "19.3.3",

@@ -1,4 +1,4 @@
-// Builds a complete, local release from physical inventory plus Git-owned OKF ([VIT-24](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-24.md)).
+// Builds a complete, local release from physical inventory plus Git-owned OKF ([VIT-24](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-24.md), [VIT-41](../tickets/VIT-41.md)).
 import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile, readdir, lstat, realpath, mkdir, rm } from 'node:fs/promises';
@@ -11,6 +11,7 @@ import { buildSuggestions, catalogFingerprint } from './suggestions.mjs';
 import { buildFulltext } from './fulltext.mjs';
 import { atomicJSON } from './node-tools.mjs';
 import { loadOperatorConfig } from './operator.mjs';
+import { readCommittedOKF } from './committed-okf.mjs';
 
 const origin = 'https://inventory.invalid/';
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
@@ -66,18 +67,25 @@ export async function physicalInventory(config, instanceRoot) {
   return files;
 }
 
-export async function buildIndex(configPath = 'config.json', out = 'dist/data', { dryRun = false, operatorConfig } = {}) {
+export async function buildIndex(configPath = 'config.json', out = 'dist/data', { dryRun = false, operatorConfig, committedOKF = false } = {}) {
   const absolute = resolve(configPath), instance = dirname(absolute);
   const { config: original } = await loadOperatorConfig(absolute, operatorConfig);
+  const committed = committedOKF ? readCommittedOKF(instance) : null;
   const files = await physicalInventory(original, instance);
-  const library = join(instance, 'library'), info = await lstat(library);
-  if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Unsafe OKF library root');
-  try {
-    await lstat(join(instance, '.git'));
-    const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard', '-z', '--', 'library'], { cwd: instance }).toString().split('\0').filter(name => name.endsWith('.md'));
-    if (untracked.length) throw new Error('Stage/review untracked OKF before indexing: ' + untracked.join(', '));
-  } catch (error) { if (error.code !== 'ENOENT') throw error; }
-  const realLibrary = await realpath(library);
+  const inventoryScannedAt = new Date().toISOString();
+  const okf = committed && { okfCommit: committed.okfCommit, okfTree: committed.okfTree, inventoryScannedAt };
+  const library = join(instance, 'library');
+  let realLibrary;
+  if (!committed) {
+    const info = await lstat(library);
+    if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Unsafe OKF library root');
+    try {
+      await lstat(join(instance, '.git'));
+      const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard', '-z', '--', 'library'], { cwd: instance }).toString().split('\0').filter(name => name.endsWith('.md'));
+      if (untracked.length) throw new Error('Stage/review untracked OKF before indexing: ' + untracked.join(', '));
+    } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    realLibrary = await realpath(library);
+  }
   const metadataSchema = typeof original.metadataSchema === 'string'
     ? JSON.parse(await readFile(resolve(instance, original.metadataSchema), 'utf8'))
     : original.metadataSchema;
@@ -99,6 +107,10 @@ export async function buildIndex(configPath = 'config.json', out = 'dist/data', 
   const fetcher = async url => {
     const path = urlKey(url, origin, origin);
     if (path === '/inventory.json') return new Response(JSON.stringify(inventory));
+    if (committed) {
+      const bytes = committed.read(path);
+      return bytes === null ? new Response('missing', { status: 404 }) : new Response(bytes);
+    }
     const local = join(library, path.slice(1));
     try {
       const file = await lstat(local);
@@ -106,8 +118,18 @@ export async function buildIndex(configPath = 'config.json', out = 'dist/data', 
       return new Response(await readFile(local));
     } catch (error) { if (error.code === 'ENOENT') return new Response('missing', { status: 404 }); throw error; }
   };
-  const catalog = await loadCatalog(config, origin + 'vitrina/config.json', { fetcher, strict: true });
+  let groups = [];
+  const catalog = await loadCatalog(config, origin + 'vitrina/config.json', {
+    fetcher, strict: true,
+    onDirectory(source) {
+      if (source.groups) groups = source.groups;
+    },
+  });
   if (catalog.items.length !== files.length) throw new Error('Physical inventory and catalog membership differ');
+  const present = new Set(files);
+  const missingEditions = groups.flatMap(group => group.members.filter(member => !present.has(member.path))
+    .map(member => ({ id: group.id, path: member.path })));
+  for (const { id, path } of missingEditions) catalog.diagnostics.push(`Object ${id}: edition missing from physical inventory: ${path}`);
   for (const item of catalog.items) if (item.description) {
     const doc = parseHTML(`<html><body>${item.description.html}</body></html>`);
     for (const element of doc.querySelectorAll('a[href],img[src]')) {
@@ -125,7 +147,8 @@ export async function buildIndex(configPath = 'config.json', out = 'dist/data', 
   }
   validate('catalog', catalog);
   const hash = await catalogFingerprint(catalog, original);
-  if (dryRun) return { dryRun: true, items: files.length, catalogHash: hash, paths: files };
+  const provenance = { ...(okf ? { ...okf, dirtyOKF: committed.dirty } : {}), ...(missingEditions.length ? { missingEditions } : {}) };
+  if (dryRun) return { dryRun: true, items: files.length, catalogHash: hash, paths: files, ...provenance };
   const output = resolve(out), id = randomUUID(), release = join(output, 'releases', id);
   const stagedConfig = join(dirname(output), 'config.json');
   const publicConfig = JSON.parse(await readFile(stagedConfig, 'utf8'));
@@ -138,9 +161,14 @@ export async function buildIndex(configPath = 'config.json', out = 'dist/data', 
     await atomicJSON(join(release, 'suggestions.json'), await buildSuggestions(catalog, original));
     const folders = buildFolders(catalog.items);
     await atomicJSON(join(release, 'browse.json'), { version: 1, catalogHash: hash, folders: [...folders.values()].map(folder => ({ path: folder.path, name: folder.name, count: folder.count, direct: folder.direct.map(item => item.path), children: [...folder.children] })) });
-    if (original.fullText?.transcripts) await buildFulltext(catalog, original, join(release, 'fulltext.sqlite'));
+    const fullText = Boolean(original.fullText?.transcripts || okf);
+    if (fullText) await buildFulltext(catalog, original, join(release, 'fulltext.sqlite'), okf, okf ? { groups, releaseId: id } : null);
     await atomicJSON(stagedConfig, { ...publicConfig, catalogUrl });
-    await atomicJSON(join(output, 'current.json'), { version: 1, catalogUrl: `releases/${id}/catalog.json`, suggestionsUrl: `releases/${id}/suggestions.json`, browseUrl: `releases/${id}/browse.json`, ...(original.fullText?.transcripts ? { fullTextUrl: `releases/${id}/fulltext.sqlite` } : {}) });
-    return { release: id, items: files.length, catalogHash: hash, fullText: Boolean(original.fullText?.transcripts) };
+    await atomicJSON(join(output, 'current.json'), { version: 1,
+      catalogUrl: `releases/${id}/catalog.json`, suggestionsUrl: `releases/${id}/suggestions.json`, browseUrl: `releases/${id}/browse.json`,
+      ...(fullText ? { fullTextUrl: `releases/${id}/fulltext.sqlite` } : {}),
+      ...(okf ? { okf, sqlite: { releaseId: id, catalogHash: hash } } : {}),
+    });
+    return { release: id, items: files.length, catalogHash: hash, fullText, ...provenance };
   } catch (error) { await rm(release, { recursive: true, force: true }); throw error; }
 }

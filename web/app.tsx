@@ -8,6 +8,9 @@ import { buildSuggestions, validateSuggestions, suggest } from '../src/suggestio
 import { buildFolders, folderHref, breadcrumbs } from '../src/browse.mjs';
 import { PAGE_SIZE, filterItems, itemHref, route, text, title } from '../src/ui-model.ts';
 import type { Catalog, Config, Item, SuggestionIndex, FullTextHit } from '../src/ui-model.ts';
+import { ViewerBoundary, viewerFor } from './file-viewers.tsx';
+import { IndexedCatalog, objectHref, readIndexPointer } from './indexed-catalog.ts';
+import type { IndexedItem, IndexedPage } from './indexed-catalog.ts';
 
 const configURL = new URL(new URLSearchParams(location.search).get('config') || 'config.json', location.href).href;
 type Folder = { path: string; name: string; count: number; direct: Item[]; children: Set<string> };
@@ -114,25 +117,26 @@ function CatalogView({ catalog, config, params, suggestions, folders, folder, ho
   </>;
 }
 
-function ItemView({ item, config, onStatus, seekSeconds }: { item: Item | undefined; config: Config; onStatus: (value: string) => void; seekSeconds?: number }) {
+function ItemView({ item, config, onStatus, seekSeconds }: { item: IndexedItem | undefined; config: Config; onStatus: (value: string) => void; seekSeconds?: number }) {
   const [mediaError, setMediaError] = useState(false);
   const [copied, setCopied] = useState(false);
   if (!item) return <><h1>File not found</h1><p>This file is not in the current catalog.</p><a href="#/">Browse collection</a></>;
   const url = fileURL(item.path, config.libraryUrl);
   const extension = item.path.split('.').pop()?.toLowerCase() || '';
   const metadata = Object.entries(item.metadata);
-  const seek = (element: HTMLMediaElement) => {
-    if (Number.isFinite(seekSeconds) && seekSeconds! >= 0) element.currentTime = Math.min(seekSeconds!, Number.isFinite(element.duration) ? element.duration : seekSeconds!);
-  };
+  const Viewer = viewerFor(item.path);
+  const onError = () => setMediaError(true);
   return <>
     <a className="back" href="#/">All files</a>
-    <BreadcrumbNav path={item.path} isFile />
+    <BreadcrumbNav path={item.browseFolder || item.path} isFile={!item.browseFolder} />
     <header className="page-heading"><p className="eyebrow">{extension.toUpperCase()}</p><h1>{title(item, config)}</h1><p className="path">{item.path}</p></header>
-    <div className="media">
-      {['mp4', 'webm', 'mov'].includes(extension) && <video controls preload="metadata" src={url} onLoadedMetadata={event => seek(event.currentTarget)} onError={() => setMediaError(true)}>Your browser cannot play this video.</video>}
-      {['mp3', 'm4a', 'ogg', 'wav'].includes(extension) && <audio controls preload="metadata" src={url} onLoadedMetadata={event => seek(event.currentTarget)} onError={() => setMediaError(true)} />}
-      {['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'].includes(extension) && <img className="media-image" src={url} alt={title(item, config)} onError={() => setMediaError(true)} />}
-    </div>
+    {item.objectId && item.editions && <nav aria-label="Available editions"><ul>{item.editions.map(edition =>
+      <li key={edition.path}><a href={objectHref(item.objectId!, edition.path)} aria-current={edition.path === item.path ? 'true' : undefined}>
+        {edition.label || edition.path.split('/').pop()}
+      </a></li>)}</ul></nav>}
+    {Viewer && <div className="media"><ViewerBoundary onError={onError}>
+      <Viewer url={url} title={title(item, config)} onError={onError} seekSeconds={seekSeconds} />
+    </ViewerBoundary></div>}
     <p id="media-error" hidden={!mediaError} role="status">This file is unavailable or your browser cannot play it. Try opening or downloading it.</p>
     <div className="actions"><a className="button" href={url} target="_blank" rel="noopener">Open file</a><a href={url} download>Download</a><button type="button" id="copy-link" onClick={async () => {
       try { await navigator.clipboard.writeText(location.href); setCopied(true); }
@@ -146,11 +150,96 @@ function ItemView({ item, config, onStatus, seekSeconds }: { item: Item | undefi
   </>;
 }
 
+// Query only the visible page or selected detail from SQLite ([VIT-43](../tickets/VIT-43.md)).
+function IndexedView({ index, config, pathname, params, onStatus, onUnavailable }: {
+  index: IndexedCatalog; config: Config; pathname: string; params: URLSearchParams;
+  onStatus: (value: string) => void; onUnavailable: () => void;
+}) {
+  const [detail, setDetail] = useState<IndexedItem | null>();
+  const [result, setResult] = useState<IndexedPage>();
+  const [failed, setFailed] = useState(false);
+  const folderPath = pathname === '/browse' ? params.get('path') || '/' : null;
+  const home = pathname === '/' && ![...params.keys()].some(key => key === 'q' || key === 'all' || key.startsWith('f:'));
+  const isDetail = pathname === '/file' || pathname === '/object';
+  const query = params.get('q') || '';
+  useEffect(() => {
+    let active = true;
+    setDetail(undefined);
+    setResult(undefined);
+    setFailed(false);
+    const request = isDetail
+      ? index.request<IndexedItem | null>({
+        kind: pathname === '/file' ? 'file' : 'object', key: params.get(pathname === '/file' ? 'path' : 'id') || '',
+        edition: params.get('edition') || undefined,
+      }).then(item => { if (active) setDetail(item); })
+      : index.request<IndexedPage>({
+        kind: 'page', folder: home ? '/' : folderPath, recursive: params.get('all') === '1' && !!folderPath,
+        query: query.slice(0, 512), page: Number.parseInt(params.get('page') || '1', 10),
+        folderPage: Number.parseInt(params.get('folderPage') || '1', 10),
+        filters: (config.display?.filters || []).map(field => [field, params.get('f:' + field) || '']),
+      }).then(page => { if (active) setResult(page); });
+    void request.catch(() => { if (active) { setFailed(true); onUnavailable(); } });
+    return () => { active = false; };
+  }, [index]);
+  if (failed) return <p>SQLite catalog unavailable. Trying directory listings…</p>;
+  if (isDetail) return detail === undefined ? <p>Loading file…</p> : <ItemView
+    item={detail || undefined} config={config} onStatus={onStatus} seekSeconds={params.has('t') ? Number(params.get('t')) : undefined} />;
+  if (!result) return <p>Loading collection…</p>;
+  if (result.missingFolder) return <><h1>Folder not found</h1><a href="#/">Browse collection</a></>;
+  const searchPath = folderPath ? '/browse?' : '/?';
+  function pageLink(field: string, page: number) {
+    const next = new URLSearchParams(params);
+    next.set(field, String(page));
+    return '#' + searchPath + next;
+  }
+  return <>
+    {folderPath && <BreadcrumbNav path={folderPath} />}
+    <header className="page-heading"><p className="eyebrow">MEDIA LIBRARY</p><h1>{home ? 'Explore your library' : result.folder?.name || 'Your collection, in view.'}</h1></header>
+    {home && <a href="#/?all=1">All files</a>}
+    {folderPath && params.get('all') !== '1' && result.folders.length > 0 &&
+      <p><a href={folderHref(folderPath) + '&all=1'}>All files under this folder ({result.folder?.count})</a></p>}
+    {result.folders.length > 0 && <div className="folder-grid">{result.folders.map(folder =>
+      <article className="folder-card" key={folder.path}><h2><a href={folderHref(folder.path)}>{folder.name}</a></h2><p>{folder.count} entries</p></article>)}</div>}
+    {result.folderPages > 1 && <nav className="pagination" aria-label="Collection pages">
+      {result.folderPage > 1 && <a href={pageLink('folderPage', result.folderPage - 1)}>Previous collections</a>}
+      <span>Page {result.folderPage} of {result.folderPages}</span>
+      {result.folderPage < result.folderPages && <a href={pageLink('folderPage', result.folderPage + 1)}>Next collections</a>}</nav>}
+    <form className="filters" onSubmit={event => {
+      event.preventDefault();
+      const request = new URLSearchParams();
+      for (const [field, value] of new FormData(event.currentTarget)) request.set(field, String(value));
+      if (folderPath) { request.set('path', folderPath); request.set('all', '1'); }
+      location.hash = searchPath + request;
+    }}>
+      <label className="search">Search the collection<input type="search" name="q" defaultValue={query} placeholder="Titles, paths, tags and notes" /></label>
+      {!home && Object.entries(result.facets).map(([field, values]) => <label key={field}>{field}
+        <select name={'f:' + field} defaultValue={params.get('f:' + field) || ''}><option value="">All</option>
+          {values.map(value => <option key={value} value={value}>{value}</option>)}
+        </select></label>)}
+      <button type="submit">Search</button><a href={folderPath ? folderHref(folderPath) : '#/'}>Clear</a>
+    </form>
+    {folderPath && <p className="scope">Folder scope: {folderPath} · <a href={'#/?q=' + encodeURIComponent(query)}>Search all files</a></p>}
+    <p className="result-count">{result.total} {result.total === 1 ? 'entry' : 'entries'}</p>
+    <div className="grid">{result.items.map(item => <article className="card" key={item.path}>
+      <h2><a href={item.objectId ? objectHref(item.objectId) : itemHref(item.path)}>{title(item, config)}</a></h2>
+      <p className="path">{item.path}</p>
+      {text(item.metadata[config.display?.summary || 'summary']) && <p>{text(item.metadata[config.display?.summary || 'summary'])}</p>}
+      {item.hit && <p className="search-snippet">{item.hit.kind === 'transcript' ? 'Transcript' : 'Description'}: {item.hit.snippet}
+        {item.hit.startMs !== null && <a href={itemHref(item.hit.path) + '&t=' + Math.floor(item.hit.startMs / 1000)}> · Jump to passage</a>}</p>}
+    </article>)}{!result.total && <p>No files match.</p>}</div>
+    <nav className="pagination" aria-label="Results pages">{result.page > 1 && <a href={pageLink('page', result.page - 1)}>Previous</a>}
+      <span>Page {result.page} of {result.pages}</span>{result.page < result.pages && <a href={pageLink('page', result.page + 1)}>Next</a>}</nav>
+  </>;
+}
+
 function App() {
   const [config, setConfig] = useState<Config | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [suggestions, setSuggestions] = useState<SuggestionIndex | null>(null);
   const [fullText, setFullText] = useState<{ query: string; hits: FullTextHit[]; pending: boolean; error?: string } | null>(null);
+  const [indexed, setIndexed] = useState<IndexedCatalog | null>(null);
+  const [degraded, setDegraded] = useState(false);
+  const indexRef = useRef<IndexedCatalog | null>(null);
   const [status, setStatus] = useState('Loading configuration…');
   const [busy, setBusy] = useState(false);
   const [hash, setHash] = useState(location.hash);
@@ -166,7 +255,7 @@ function App() {
     try { localStorage.setItem('vitrina-theme', choice); } catch { /* private browsing */ }
   }
 
-  async function reload() {
+  async function reload(forceApache = false) {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -180,7 +269,45 @@ function App() {
         setConfig(current);
         document.title = current.site.name + ' · Vitrina';
       }
-      const next = await loadCatalog(current, configURL, { onStatus: (value: string) => setStatus(value) }) as Catalog;
+      let useApache = forceApache;
+      if (!forceApache) {
+        let client: IndexedCatalog | undefined;
+        try {
+          const pointer = await readIndexPointer(current, configURL);
+          if (pointer) {
+            client = new IndexedCatalog(pointer, current);
+            const info = await client.request<{ inventoryScannedAt: string }>({ kind: 'info' });
+            indexRef.current?.close();
+            indexRef.current = client;
+            setIndexed(client);
+            setDegraded(false);
+            setStatus(`Storage scanned ${new Date(info.inventoryScannedAt).toLocaleString()}`);
+            return;
+          }
+        } catch {
+          client?.close();
+          useApache = true;
+        }
+      }
+      let sourceConfig = current;
+      if (useApache) {
+        setDegraded(true);
+        if (forceApache) {
+          indexRef.current?.close();
+          indexRef.current = null;
+          setIndexed(null);
+        }
+        const apache = (current as Config & { directorySources: { id: string; type: string; url?: string }[] })
+          .directorySources.find(source => source.type === 'apache' && source.url);
+        if (!apache) throw new Error('SQLite unavailable and no Apache listing is configured');
+        sourceConfig = { ...current, catalogUrl: undefined,
+          metadataSchema: undefined, directorySources: [{ ...apache, load: 'live' }], inventory: apache.id, descriptionSources: [],
+        } as Config;
+      }
+      const next = await loadCatalog(sourceConfig, configURL, { onStatus: (value: string) => setStatus(value) }) as Catalog;
+      indexRef.current?.close();
+      indexRef.current = null;
+      setIndexed(null);
       catalogRef.current = next;
       setCatalog(next);
       setSuggestions(null);
@@ -204,7 +331,7 @@ function App() {
     const onHashChange = () => setHash(location.hash);
     window.addEventListener('hashchange', onHashChange);
     void reload();
-    return () => window.removeEventListener('hashchange', onHashChange);
+    return () => { window.removeEventListener('hashchange', onHashChange); indexRef.current?.close(); };
   }, []);
   useEffect(() => {
     const query = route(hash).params.get('q')?.trim();
@@ -258,7 +385,9 @@ function App() {
             if (choice) { event.preventDefault(); chooseTheme(choice); }
           }}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
         <button id="refresh" type="button" disabled={busy} onClick={() => void reload()}>Refresh collection</button></header>
-      <main id="content" tabIndex={-1}>{catalog && config
+      <main id="content" tabIndex={-1}>{degraded && <p role="status">SQLite catalog unavailable. Directory mode provides file names and paths without editions or indexed search.</p>}
+        {indexed && config ? <IndexedView key={hash} index={indexed} config={config} pathname={pathname} params={params}
+          onStatus={setStatus} onUnavailable={() => void reload(true)} /> : catalog && config
         ? pathname === '/file'
           ? <ItemView key={params.get('path') || ''} item={catalog.items.find(item => item.path === params.get('path'))} config={config} onStatus={setStatus} seekSeconds={params.get('t') ? Number(params.get('t')) : undefined} />
           : pathname === '/browse' && !folder ? <><h1>Folder not found</h1><a href="#/">Browse collection</a></>

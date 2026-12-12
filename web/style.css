@@ -310,6 +310,73 @@ h2 {
 .media audio {
   width: 100%;
 }
+.gedcom-tree {
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+  background: var(--surface);
+  padding: clamp(0.75rem, 3vw, 1.5rem);
+  overflow-wrap: anywhere;
+}
+.gedcom-controls, .gedcom-people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.gedcom-controls label {
+  display: grid;
+  gap: 0.25rem;
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.gedcom-focus {
+  margin-block: 1rem;
+  border: 1px solid var(--border);
+  border-inline-start: 0.25rem solid var(--accent);
+  border-radius: 0.45rem;
+  padding: 0.75rem;
+}
+.gedcom-tree h2, .gedcom-focus h3, .gedcom-focus p {
+  margin-block: 0 0.35rem;
+}
+.gedcom-tree h4 {
+  margin-block: 0.6rem 0.4rem;
+}
+.gedcom-people, .gedcom-branches {
+  list-style: none;
+  padding: 0;
+  margin-block: 0.5rem 0;
+}
+.gedcom-branches {
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: 0.75rem;
+}
+.gedcom-branches > li {
+  position: relative;
+  margin-block: 0.5rem;
+}
+.gedcom-branches > li::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -0.75rem;
+  top: 1.1rem;
+  width: 0.75rem;
+  border-block-start: 1px solid var(--border);
+}
+.gedcom-person {
+  max-width: 100%;
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--border);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.gedcom-person:hover, .gedcom-person:focus-visible {
+  border-color: var(--accent);
+}
+.gedcom-person small {
+  display: block;
+  color: var(--muted);
+}
 .actions {
   display: flex;
   align-items: center;

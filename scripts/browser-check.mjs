@@ -7,6 +7,11 @@ import assert from "node:assert/strict";
 import { buildFulltext } from '../src/fulltext.mjs';
 import { buildSuggestions } from '../src/suggestions.mjs';
 const root = resolve("dist");
+const gedcom = await readFile('test/fixtures/family-tree.ged');
+const demoAudio = await readFile(join(root, 'welcome.wav'));
+const audio = Buffer.concat([demoAudio, demoAudio.subarray(44)]);
+audio.writeUInt32LE(audio.length - 8, 4);
+audio.writeUInt32LE(audio.length - 44, 40);
 const fulltextConfig = JSON.parse(await readFile('examples/demo/config.json', 'utf8'));
 delete fulltextConfig.site.url;
 fulltextConfig.site.basePath = '/';
@@ -60,7 +65,17 @@ const server = createServer(async (req, res) => {
         ".wasm": "application/wasm",
       }[extname(path)] || "application/octet-stream";
     res.setHeader("content-type", mime);
-    if (pathname === "/descriptions.json") {
+    if (pathname === '/welcome.wav') {
+      res.setHeader('Accept-Ranges', 'bytes');
+      const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
+      if (range) {
+        const start = Number(range[1]), end = Math.min(range[2] ? Number(range[2]) : audio.length - 1, audio.length - 1);
+        if (start > end) return res.writeHead(416, { 'Content-Range': `bytes */${audio.length}` }).end();
+        return res.writeHead(206, { 'Content-Range': `bytes ${start}-${end}/${audio.length}`, 'Content-Length': end - start + 1 }).end(audio.subarray(start, end + 1));
+      }
+      res.setHeader('Content-Length', audio.length);
+      res.end(audio);
+    } else if (pathname === "/descriptions.json") {
       const descriptions = JSON.parse(await readFile(path, 'utf8'));
       descriptions.descriptions[0].content += '\n\n<script>window.__vitrinaAttack = true</script><img src="x" onerror="window.__vitrinaAttack = true"><a href="javascript:alert(1)">Unsafe link</a>';
       res.end(JSON.stringify(descriptions));
@@ -73,6 +88,16 @@ const server = createServer(async (req, res) => {
       res.end(JSON.stringify(fulltextConfig));
     } else if (pathname === '/fulltext-large-config.json') {
       res.end(JSON.stringify({ ...fulltextConfig, catalogUrl: 'data/large-current.json' }));
+    } else if (pathname === '/ged-config.json') {
+      res.end(JSON.stringify({
+        version: 1, site: { name: 'Genealogy demo', basePath: '/' }, libraryUrl: '/',
+        extensions: ['ged'], directorySources: [{ id: 'files', type: 'json', url: 'ged-files.json' }], inventory: 'files',
+      }));
+    } else if (pathname === '/ged-files.json') {
+      res.end(JSON.stringify({ version: 1, basePath: '/', files: [{ path: 'Sample tree.ged' }, { path: 'Broken tree.ged' }] }));
+    } else if (pathname === '/Sample tree.ged' || pathname === '/Broken tree.ged') {
+      res.setHeader('content-type', 'text/vnd.familysearch.gedcom');
+      res.end(pathname === '/Sample tree.ged' ? gedcom : '<html>Login page</html>');
     } else if (pathname === "/config.json") {
       const c = JSON.parse(await readFile(path, "utf8"));
       c.libraryUrl = '/';
@@ -134,6 +159,9 @@ try {
     .getByRole("link", { name: "A small beginning", exact: true })
     .click();
   await page.locator("audio").waitFor();
+  assert.equal(await page.locator('audio').evaluate(audio => audio.paused && audio.controls), true);
+  assert.equal(await page.getByRole('link', { name: 'Open file' }).getAttribute('href'), origin + '/welcome.wav');
+  assert.notEqual(await page.getByRole('link', { name: 'Download' }).getAttribute('download'), null);
   assert.match(
     await page.locator(".description").innerText(),
     /Welcome to Vitrina/,
@@ -216,6 +244,10 @@ try {
   await searchPage.getByRole('link', { name: /Jump to 0:01/ }).click();
   await searchPage.waitForURL(/&t=1/);
   await searchPage.locator('audio').waitFor();
+  await searchPage.waitForFunction(() => {
+    const audio = document.querySelector('audio');
+    return audio?.readyState >= 1 && audio.paused && Math.abs(audio.currentTime - Math.min(1, audio.duration)) < 0.1;
+  });
   await searchPage.getByRole('link', { name: 'All files' }).click();
   await searchPage.getByRole('searchbox').fill('onerror');
   await searchPage.getByRole('button', { name: 'Search', exact: true }).click();
@@ -235,6 +267,39 @@ try {
   assert.match(await largePage.locator('.search-snippet').innerText(), /memory 4999/);
   assert.ok(searchMs < 10_000, `browser full-text startup/query ${searchMs}ms`);
   console.log(`5k-passage browser SQLite download/start/query: ${largeDatabase.bytes} bytes, ${searchMs}ms`);
+  const genealogy = await browser.newPage({ viewport: { width: 320, height: 844 } });
+  genealogy.on('pageerror', error => errors.push(error.message));
+  const gedRequests = [];
+  genealogy.on('request', request => {
+    if (/\.(?:ged)$|never-load/.test(new URL(request.url()).pathname)) gedRequests.push(request.url());
+  });
+  await genealogy.goto(origin + '/?config=ged-config.json');
+  const sampleTree = genealogy.getByRole('link', { name: 'Sample tree.ged' });
+  await sampleTree.waitFor();
+  assert.deepEqual(gedRequests, []);
+  await sampleTree.click();
+  const tree = genealogy.getByRole('region', { name: 'Family tree' });
+  await tree.getByRole('heading', { name: 'Alice Sample' }).waitFor();
+  await tree.getByRole('button', { name: 'Bianca Sample' }).waitFor();
+  await tree.getByRole('button', { name: /Áron Example/ }).waitFor();
+  await tree.getByRole('combobox', { name: 'Tree view' }).selectOption('children');
+  await tree.getByRole('button', { name: 'Riley Example' }).waitFor();
+  await tree.getByRole('button', { name: 'Jamie Example' }).waitFor();
+  await tree.getByRole('searchbox', { name: 'Find a person' }).fill('aron');
+  await tree.getByRole('button', { name: /Áron Example/ }).press('Enter');
+  await tree.getByRole('heading', { name: 'Áron Example' }).waitFor();
+  await tree.getByRole('searchbox').fill('gedcomAttack');
+  await tree.getByRole('button', { name: /gedcomAttack/ }).click();
+  await tree.getByRole('heading', { name: /gedcomAttack/ }).waitFor();
+  assert.equal(await tree.locator('img').count(), 0);
+  assert.deepEqual(gedRequests, [origin + '/Sample%20tree.ged']);
+  assert.equal(await genealogy.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await genealogy.getByRole('link', { name: 'All files' }).click();
+  await genealogy.getByRole('link', { name: 'Broken tree.ged' }).click();
+  await genealogy.getByText('This file is not a valid GEDCOM tree.', { exact: false }).waitFor();
+  assert.equal(await genealogy.getByRole('link', { name: 'Open file' }).getAttribute('href'), origin + '/Broken%20tree.ged');
+  assert.notEqual(await genealogy.getByRole('link', { name: 'Download' }).getAttribute('download'), null);
+  await genealogy.close();
   assert.deepEqual(errors, []);
   console.log(
     "Desktop search/navigation and mobile layout smoke checks passed.",

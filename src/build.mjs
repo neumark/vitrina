@@ -9,6 +9,26 @@ import { checkConfig } from './core.mjs';
 const asset = path => fileURLToPath(new URL(path, import.meta.url));
 const require = createRequire(import.meta.url);
 
+// Shared public config staging for built and downloaded viewers ([VIT-42](../tickets/VIT-42.md)).
+export async function writeBrowserConfig(config, configPath, output, protectedNames = []) {
+  const { operator, ...browserConfig } = config;
+  if (typeof config.metadataSchema === 'string' && !/^[a-z][a-z0-9+.-]*:/i.test(config.metadataSchema)) {
+    const instance = resolve(dirname(configPath));
+    const source = resolve(instance, config.metadataSchema);
+    const name = relative(instance, source);
+    if (!name || name.startsWith('..' + sep) || name === '..' || name.split(sep).some(part => part.startsWith('.')) || !name.endsWith('.json'))
+      throw new Error('Unsafe instance metadata schema path');
+    const info = await lstat(source);
+    if (!info.isFile() || info.isSymbolicLink() || info.size > 1024 * 1024 || !(await realpath(source)).startsWith(await realpath(instance) + sep))
+      throw new Error('Unsafe instance metadata schema');
+    if (protectedNames.includes(name.split(sep).join('/'))) throw new Error('Instance metadata schema conflicts with a viewer asset');
+    const target = join(output, name);
+    await mkdir(dirname(target), { recursive: true });
+    await cp(source, target);
+  }
+  await writeFile(join(output, 'config.json'), JSON.stringify(browserConfig, null, 2) + '\n');
+}
+
 export async function buildInstallation({ configPath, out = 'dist' } = {}) {
   const output = resolve(out);
   const config = configPath
@@ -41,22 +61,7 @@ export async function buildInstallation({ configPath, out = 'dist' } = {}) {
   if (config) {
     for (const name of ['welcome.wav', 'files.json', 'descriptions.json'])
       await rm(join(output, name), { force: true });
-    // Keep instance operator settings out of browser artifacts ([VIT-23](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-23.md)).
-    const { operator, ...browserConfig } = config;
-    await writeFile(join(output, 'config.json'), JSON.stringify(browserConfig, null, 2) + '\n');
-    if (typeof config.metadataSchema === 'string' && !/^[a-z][a-z0-9+.-]*:/i.test(config.metadataSchema)) {
-      const instance = resolve(dirname(configPath));
-      const source = resolve(instance, config.metadataSchema);
-      const name = relative(instance, source);
-      if (!name || name.startsWith('..' + sep) || name === '..' || name.split(sep).some(part => part.startsWith('.')) || !name.endsWith('.json'))
-        throw new Error('Unsafe instance metadata schema path');
-      const info = await lstat(source);
-      if (!info.isFile() || info.isSymbolicLink() || info.size > 1024 * 1024 || !(await realpath(source)).startsWith(await realpath(instance) + sep))
-        throw new Error('Unsafe instance metadata schema');
-      const target = join(output, name);
-      await mkdir(dirname(target), { recursive: true });
-      await cp(source, target);
-    }
+    await writeBrowserConfig(config, configPath, output);
   } else {
     await cp(asset('../examples/demo'), output, { recursive: true });
   }

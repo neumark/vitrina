@@ -1,4 +1,4 @@
-// Stages immutable releases and explicitly switches the entry last ([VIT-25](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-25.md), [VIT-28](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-28.md)).
+// Stages immutable releases and explicitly switches the entry last ([VIT-25](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-25.md), [VIT-28](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-28.md), [VIT-41](../tickets/VIT-41.md)).
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { readFile, writeFile, rename, lstat, realpath, mkdir, copyFile, link, unlink, mkdtemp, rm } from 'node:fs/promises';
@@ -9,10 +9,22 @@ import { checkConfig, validate } from './core.mjs';
 import { catalogFingerprint } from './suggestions.mjs';
 import { loadOperatorConfig } from './operator.mjs';
 import { planOKF, applyOKF } from './okf-publisher.mjs';
+import { readCommittedOKF } from './committed-okf.mjs';
+import pointerSchema from '../schemas/catalog-pointer.schema.json' with { type: 'json' };
+import { viewerSchemas as schemas, viewerArchiveFiles, viewerFiles } from './viewer-assets.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
-const schemas = ['catalog-pointer', 'catalog', 'config', 'descriptions', 'directory', 'metadata', 'snapshot'].map(name => `schemas/${name}.schema.json`);
+function verifyIndexMetadata(db, hash, okf, sqlite, releaseId) {
+  const get = db.prepare('SELECT value FROM meta WHERE key=?');
+  if (get.get('catalog_hash')?.value !== hash) throw new Error('Full-text database does not match catalog');
+  const fields = ['okfCommit', 'okfTree', 'inventoryScannedAt'];
+  if (fields.some(field => get.get(field)?.value !== okf?.[field]))
+    throw new Error('SQLite OKF provenance does not match the catalog pointer');
+  if (get.get('object_release')?.value !== sqlite?.releaseId ||
+    (sqlite && (sqlite.catalogHash !== hash || sqlite.releaseId !== releaseId || get.get('object_format')?.value !== '1')))
+    throw new Error('SQLite object release does not match the catalog pointer');
+}
 export const bootstrapFor = appId => Buffer.from(`<!doctype html><meta charset="utf-8"><title>Vitrina</title><script>location.replace(new URL('releases/${appId}/index.html'+location.search+location.hash,location.href))</script><noscript><a href="releases/${appId}/index.html">Open Vitrina</a></noscript>\n`);
 
 function safePath(value) {
@@ -29,6 +41,27 @@ async function asset(root, name) {
   return { name, file, bytes, digest: sha(bytes) };
 }
 
+// A pinned install must use the assets verified during archive extraction ([VIT-42](../tickets/VIT-42.md)).
+async function stagedViewer(instance, dist) {
+  let pin;
+  try { pin = JSON.parse(await readFile(join(instance, 'viewer-release.json'), 'utf8')); }
+  catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+  const file = join(dist, '.viewer-release.json');
+  const info = await lstat(file).catch(error => {
+    if (error.code === 'ENOENT') throw new Error('Prepare the pinned viewer archive before deployment');
+    throw error;
+  });
+  if (!info.isFile() || info.isSymbolicLink() || info.size > 8192) throw new Error('Unsafe staged viewer receipt');
+  const staged = JSON.parse(await readFile(file, 'utf8'));
+  if (pin.tag !== staged.tag || pin.sha256 !== staged.sha256) throw new Error('The prepared viewer does not match the instance pin');
+  if (!staged.assets || viewerArchiveFiles.some(name => !/^[a-f0-9]{64}$/.test(staged.assets[name] || '')))
+    throw new Error('Staged viewer receipt is missing verified asset digests');
+  return staged.assets;
+}
+
 export async function planDeploy(configPath = 'config.json', distPath = 'dist', { appPath, operatorConfig } = {}) {
   const absolute = resolve(configPath), instance = dirname(absolute), { config } = await loadOperatorConfig(absolute, operatorConfig);
   const base = appPath || config.site.basePath;
@@ -38,12 +71,12 @@ export async function planDeploy(configPath = 'config.json', distPath = 'dist', 
   if (!storage) throw new Error('operator.storage is required for deploy');
   const dist = resolve(distPath), distInfo = await lstat(dist);
   if (!distInfo.isDirectory() || distInfo.isSymbolicLink()) throw new Error('Unsafe dist root');
+  const pinnedAssets = await stagedViewer(instance, dist);
   const publicConfig = JSON.parse(await readFile(join(dist, 'config.json'), 'utf8'));
   if (publicConfig.operator) throw new Error('Operator settings in browser config');
   if (config.site.basePath && publicConfig.site?.basePath !== config.site.basePath) throw new Error('Staged app base path differs from instance config');
-  const pointer = JSON.parse(await readFile(join(dist, 'data/current.json'), 'utf8'));
-  if (pointer.version !== 1) throw new Error('Invalid local catalog pointer');
-  if (config.fullText?.transcripts && !pointer.fullTextUrl) throw new Error('Transcript search release is missing');
+  const pointer = validate(pointerSchema, JSON.parse(await readFile(join(dist, 'data/current.json'), 'utf8')));
+  if ((config.fullText?.transcripts || pointer.okf || pointer.sqlite) && !pointer.fullTextUrl) throw new Error('SQLite search release is missing');
   const keys = ['catalogUrl', 'suggestionsUrl', 'browseUrl', ...(pointer.fullTextUrl ? ['fullTextUrl'] : [])];
   const releaseIds = new Set(), dataNames = [];
   for (const field of keys) {
@@ -65,21 +98,25 @@ export async function planDeploy(configPath = 'config.json', distPath = 'dist', 
   if (pointer.fullTextUrl) {
     const { DatabaseSync } = await import('node:sqlite').catch(() => { throw new Error('Full-text deploy verification requires node:sqlite'); });
     const db = new DatabaseSync(join(dist, 'data', pointer.fullTextUrl), { readOnly: true });
-    try { if (db.prepare('SELECT value FROM meta WHERE key=?').get('catalog_hash')?.value !== hash) throw new Error('Full-text database does not match catalog'); }
+    try { verifyIndexMetadata(db, hash, pointer.okf, pointer.sqlite, dataId); }
     finally { db.close(); }
   }
   const prefix = base.replace(/\/$/, '');
   const pinnedPointer = Buffer.from(JSON.stringify({ version: 1,
     catalogUrl: 'catalog.json', suggestionsUrl: 'suggestions.json', browseUrl: 'browse.json',
     ...(pointer.fullTextUrl ? { fullTextUrl: 'fulltext.sqlite' } : {}),
+    ...(pointer.okf ? { okf: pointer.okf } : {}),
+    ...(pointer.sqlite ? { sqlite: pointer.sqlite } : {}),
   }, null, 2) + '\n');
   data.push({ name: `releases/${dataId}/current.json`, file: null, bytes: pinnedPointer, digest: sha(pinnedPointer) });
-  const appNames = ['app.js', 'fulltext-worker.js', 'sqlite3.wasm', 'sqlite3.LICENSE.md', 'style.css', 'favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png', 'config.json', ...schemas];
+  const appNames = [...viewerFiles, 'config.json', ...schemas];
   if (typeof config.metadataSchema === 'string' && !/^[a-z][a-z0-9+.-]*:/i.test(config.metadataSchema)) appNames.push(safePath(config.metadataSchema));
   appNames.push('index.html');
   const app = [];
   for (const name of [...new Set(appNames)]) {
     const item = await asset(dist, name);
+    if (pinnedAssets && viewerArchiveFiles.includes(name) && item.digest !== pinnedAssets[name])
+      throw new Error('Prepared viewer asset was modified: ' + name);
     if (name === 'config.json') {
       item.bytes = Buffer.from(JSON.stringify({ ...publicConfig, catalogUrl: `${prefix}/data/releases/${dataId}/current.json` }, null, 2) + '\n');
       item.digest = sha(item.bytes);
@@ -96,7 +133,7 @@ export async function planDeploy(configPath = 'config.json', distPath = 'dist', 
   ];
   const entryPoint = `${prefix}/index.html`;
   const bootstrap = bootstrapFor(appId);
-  return { appId, dataId, catalogHash: hash, entries, entryPoint, bootstrap, hostNeutral: Boolean(config.site.basePath), configuredBase: config.site.basePath, storage: storage.type === 'local' ? { ...storage, root: resolve(instance, storage.root) } : storage, activated: false };
+  return { appId, dataId, catalogHash: hash, entries, entryPoint, bootstrap, okf: pointer.okf, hostNeutral: Boolean(config.site.basePath), configuredBase: config.site.basePath, storage: storage.type === 'local' ? { ...storage, root: resolve(instance, storage.root) } : storage, activated: false };
 }
 
 function run(command, args) {
@@ -185,6 +222,8 @@ export function deployTransport(storage) {
 }
 
 export async function deploy(configPath, distPath, options = {}) {
+  if (options.apply && options.requireReview && !options.expectedReview)
+    throw new Error('Review the deployment plan and supply its --review digest before applying');
   const plan = await planDeploy(configPath, distPath, options), remote = options.remote || deployTransport(plan.storage);
   if (options.activate && !plan.hostNeutral) throw new Error('Live activation requires host-neutral site.basePath');
   if (options.activate && options.appPath && options.appPath !== plan.configuredBase) throw new Error('Live activation path differs from site.basePath');
@@ -197,8 +236,16 @@ export async function deploy(configPath, distPath, options = {}) {
   const previous = options.activate ? await remote.read(plan.entryPoint) : undefined;
   const previousAppId = previous && /releases\/([a-f0-9]{24})\/index\.html/.exec(Buffer.from(previous).toString('utf8'))?.[1] || null;
   const instance = dirname(resolve(configPath));
-  const okf = options.activate ? await planOKF(instance, remote, options.okfNames) : null;
-  if (!options.apply) return { dryRun: true, appId: plan.appId, dataId: plan.dataId, paths: changes.filter(item => !item.present).map(item => item.remote), ...(options.activate ? { entryPoint: plan.entryPoint, okfPaths: okf.changes.filter(item => item.changed).map(item => item.path) } : {}), activated: false };
+  const committed = options.activate && plan.okf ? readCommittedOKF(instance, plan.okf) : undefined;
+  const okf = options.activate ? await planOKF(instance, remote, options.okfNames, committed) : null;
+  const review = sha(JSON.stringify({
+    entry: plan.entryPoint, storage: plan.storage,
+    previous: previous ? sha(previous) : null,
+    assets: changes.map(item => [item.remote, item.digest]),
+    notes: okf?.changes.map(change => [change.path, change.digest, change.before === null ? null : sha(change.before)]),
+  }));
+  if (options.expectedReview && options.expectedReview !== review) throw new Error('Deployment plan changed; review it again');
+  if (!options.apply) return { dryRun: true, appId: plan.appId, dataId: plan.dataId, review, paths: changes.filter(item => !item.present).map(item => item.remote), ...(options.activate ? { entryPoint: plan.entryPoint, okfPaths: okf.changes.filter(item => item.changed).map(item => item.path) } : {}), activated: false };
   const staged = [];
   for (const item of changes) {
     if (sha(item.file ? await readFile(item.file) : item.bytes) !== item.digest) throw new Error('Local release asset changed: ' + item.name);
@@ -212,7 +259,8 @@ export async function deploy(configPath, distPath, options = {}) {
     }
   }
   if (!options.activate) return { appId: plan.appId, dataId: plan.dataId, staged, activated: false };
-  const publishedOKF = await applyOKF(instance, remote, options.okfNames);
+  const publishing = committed ? readCommittedOKF(instance, plan.okf) : undefined;
+  const publishedOKF = await applyOKF(instance, remote, options.okfNames, publishing, options.expectedReview ? okf : undefined);
   const current = await remote.read(plan.entryPoint);
   const same = (a, b) => a === null || b === null ? a === b : Buffer.from(a).equals(Buffer.from(b));
   if (!same(current, previous)) throw new Error('Live entry point changed concurrently; immutable assets remain staged');
@@ -235,6 +283,8 @@ export async function deploy(configPath, distPath, options = {}) {
 }
 
 export async function rollback(configPath, appId, options = {}) {
+  if (options.apply && options.requireReview && !options.expectedReview)
+    throw new Error('Review the rollback plan and supply its --review digest before applying');
   if (!/^[a-f0-9]{24}$/.test(appId || '')) throw new Error('Rollback requires a reviewed 24-character app release ID');
   const { config, root } = await loadOperatorConfig(configPath, options.operatorConfig);
   const base = config.site.basePath;
@@ -253,8 +303,8 @@ export async function rollback(configPath, appId, options = {}) {
   const match = new RegExp('^' + prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/data/releases/([\\w-]+)/current\\.json$').exec(targetConfig.catalogUrl || '');
   if (!match) throw new Error('Retained app does not pin an immutable data release');
   const dataBase = `${prefix}/data/releases/${match[1]}`;
-  const pointer = JSON.parse((await readRequired(dataBase + '/current.json')).toString('utf8'));
-  if (pointer.version !== 1 || pointer.catalogUrl !== 'catalog.json' || pointer.suggestionsUrl !== 'suggestions.json' || pointer.browseUrl !== 'browse.json' || (targetConfig.fullText?.transcripts && pointer.fullTextUrl !== 'fulltext.sqlite'))
+  const pointer = validate(pointerSchema, JSON.parse((await readRequired(dataBase + '/current.json')).toString('utf8')));
+  if (pointer.catalogUrl !== 'catalog.json' || pointer.suggestionsUrl !== 'suggestions.json' || pointer.browseUrl !== 'browse.json' || ((targetConfig.fullText?.transcripts || pointer.okf || pointer.sqlite || pointer.fullTextUrl) && pointer.fullTextUrl !== 'fulltext.sqlite'))
     throw new Error('Retained data pointer is invalid');
   const catalog = validate('catalog', JSON.parse((await readRequired(dataBase + '/catalog.json')).toString('utf8')));
   const hash = await catalogFingerprint(catalog, targetConfig);
@@ -270,19 +320,21 @@ export async function rollback(configPath, appId, options = {}) {
       await writeFile(file, bytes);
       const { DatabaseSync } = await import('node:sqlite');
       const db = new DatabaseSync(file, { readOnly: true });
-      try { if (db.prepare('SELECT value FROM meta WHERE key=?').get('catalog_hash')?.value !== hash) throw new Error('Retained full-text index does not match catalog'); }
+      try { verifyIndexMetadata(db, hash, pointer.okf, pointer.sqlite, match[1]); }
       finally { db.close(); }
     } finally { await rm(work, { recursive: true, force: true }); }
   }
-  const appAssets = ['app.js', 'fulltext-worker.js', 'sqlite3.wasm', 'sqlite3.LICENSE.md', 'style.css', 'favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png', 'config.json', ...schemas];
+  const appAssets = [...viewerFiles, 'config.json', ...schemas];
   if (typeof targetConfig.metadataSchema === 'string' && !/^[a-z][a-z0-9+.-]*:/i.test(targetConfig.metadataSchema)) appAssets.push(safePath(targetConfig.metadataSchema));
   appAssets.push('index.html');
   const appHash = createHash('sha256');
   for (const name of appAssets) appHash.update(name + '\0' + sha(await readRequired(appBase + '/' + name)) + '\n');
   if (appHash.digest('hex').slice(0, 24) !== appId) throw new Error('Retained app assets do not match release ID');
   const desired = bootstrapFor(appId), previous = await remote.read(entryPoint);
+  const review = sha(JSON.stringify({ entryPoint, appId, storage: config.operator.storage, previous: previous ? sha(previous) : null }));
+  if (options.expectedReview && options.expectedReview !== review) throw new Error('Rollback plan changed; review it again');
   const same = (a, b) => a === null || b === null ? a === b : Buffer.from(a).equals(Buffer.from(b));
-  if (!options.apply) return { dryRun: true, appId, dataId: match[1], entryPoint, checkedAssets: appAssets.length + 4 + Number(Boolean(pointer.fullTextUrl)), activated: false };
+  if (!options.apply) return { dryRun: true, appId, dataId: match[1], entryPoint, review, checkedAssets: appAssets.length + 4 + Number(Boolean(pointer.fullTextUrl)), activated: false };
   if (same(previous, desired)) return { appId, dataId: match[1], entryPoint, alreadyActive: true, activated: true };
   if (!same(await remote.read(entryPoint), previous)) throw new Error('Live entry point changed concurrently');
   try {

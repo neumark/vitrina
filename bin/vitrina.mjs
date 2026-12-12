@@ -7,14 +7,35 @@ import { generateMetadata } from '../src/metadata.mjs';
 import { planUpload, applyUpload } from '../src/upload.mjs';
 import { buildIndex } from '../src/indexer.mjs';
 import { deploy, rollback } from '../src/deploy.mjs';
+import { prepareViewer } from '../src/viewer-release.mjs';
+import { installSkills } from '../src/install-skills.mjs';
+import { inspectInstance, scaffoldInstance, refreshInstance } from '../src/instance.mjs';
+import { readFile } from 'node:fs/promises';
+import { launchAdmin } from '../src/admin-server.mjs';
 const [command, ...args] = process.argv.slice(2),
   options = { tags: [] };
 try {
   if (args.includes('--help') || command === 'help') {
     console.log("Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload|index|deploy|rollback> --config config.json [--base-url URL] [--operator-config PATH for operator commands]\nmetadata: --file PATH [--message TEXT] [--title TITLE] [--summary TEXT] [--tag TAG]... [--transcript PATH] [--analyze|--no-agent] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply]. Dry run by default; --apply transfers media and stages local OKF, not remote metadata.\nindex: [--out dist/data] [--dry-run]. Inventories physical storage and builds local release assets only.\ndeploy: [--out dist] [--app-path /vitrina/] [--apply] [--activate]. Dry run by default; --apply stages immutable assets, and --apply --activate also switches the live entry point last.\nrollback: --app-id HEX24 [--apply]. Verifies a retained release before explicitly switching the live entry back.\nOperator commands read ignored .vitrina/operator.json when present, or an explicit --operator-config file. Review metadata before publishing; --transcript does not transcribe video.");
+    console.log("index --committed-okf: read from the committed library tree and record the commit, tree and scan time in SQLite.\nprepare-viewer --config config.json --out NEW_DIR: stage the checksum-pinned viewer archive without compiling.");
+    console.log("install-skills [--config config.json] [--dry-run]: install the packaged instance skills.");
+    console.log("init --directory PATH --settings FILE [--apply]: preview or create an instance.\nadopt --directory PATH: inspect an instance without changing it.\nrefresh [--config config.json] [--out dist]: prepare a committed SQLite catalog.");
+    console.log("install|admin [--directory PATH] [--bundle-ref COMMIT] [--base-url URL] [--read-only]: open the immediately.run wizard.");
     process.exit(0);
   }
   for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--read-only' && command === 'admin') {
+      options['read-only'] = true;
+      continue;
+    }
+    if (args[i] === '--require-review' && ['deploy', 'rollback'].includes(command)) {
+      options['require-review'] = true;
+      continue;
+    }
+    if (args[i] === '--committed-okf' && command === 'index') {
+      options['committed-okf'] = true;
+      continue;
+    }
     if (["--allow-degraded", "--analyze", "--no-agent", "--apply", "--dry-run", "--activate"].includes(args[i])) {
       options[args[i].slice(2)] = true;
       continue;
@@ -24,7 +45,10 @@ try {
       continue;
     }
     if (
-      !["--config", "--env", "--source", "--out", "--public-url", "--base-url", "--file", "--message", "--title", "--summary", "--transcript", "--proposal", "--directory", "--app-path", "--operator-config", "--app-id"].includes(
+      !["--config", "--env", "--source", "--out", "--public-url", "--base-url", "--file", "--message", "--title", "--summary", "--transcript", "--proposal", "--directory", "--app-path", "--operator-config", "--app-id",
+        ...(command === 'init' ? ['--settings', '--package'] : []),
+        ...(['install', 'admin'].includes(command) ? ['--bundle-ref', '--package'] : []),
+        ...(['deploy', 'rollback'].includes(command) ? ['--review'] : [])].includes(
         args[i],
       ) ||
       !args[i + 1]
@@ -32,11 +56,41 @@ try {
       throw new Error("Invalid arguments");
     options[args[i].slice(2)] = args[++i];
   }
-  if (!["check", "doctor", "snapshot", "bake", "build", "metadata", "upload", "index", "deploy", "rollback"].includes(command)) {
+  if (!["check", "doctor", "snapshot", "bake", "build", "prepare-viewer", "install-skills", "init", "adopt", "refresh", "install", "admin", "metadata", "upload", "index", "deploy", "rollback"].includes(command)) {
     console.log(
       "Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload|index|deploy|rollback> --config config.json\nmetadata: --file PATH [--message TEXT] [--tag TAG]... [--transcript PATH] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply] (media and local OKF staging)\nindex: [--out dist/data] [--dry-run] (local release)\ndeploy: [--out dist] [--app-path /vitrina/] [--apply] [--activate] (stage immutable assets; activation requires explicit flags)\nrollback: --app-id HEX24 [--apply] (verified previous entry)",
     );
     process.exitCode = command && command !== 'help' ? 1 : 0;
+  } else if (command === 'install' || command === 'admin') {
+    if (options.tags.length || Object.keys(options).some(key => !['directory', 'bundle-ref', 'base-url', 'package', 'read-only', 'tags'].includes(key)))
+      throw new Error('Unsupported wizard option');
+    await launchAdmin({
+      mode: command, directory: options.directory || (command === 'install' ? 'vitrina-instance' : process.cwd()),
+      revision: options['bundle-ref'] || process.env.VITRINA_ADMIN_BUNDLE_REF,
+      baseURL: options['base-url'], packageArchive: options.package, readOnly: Boolean(options['read-only']),
+    });
+  } else if (command === 'init') {
+    if (!options.directory || !options.settings || options.tags.length ||
+      Object.keys(options).some(key => !['directory', 'settings', 'package', 'apply', 'tags'].includes(key)))
+      throw new Error('init requires --directory and --settings; add --apply to create the instance');
+    const settings = JSON.parse(await readFile(options.settings, 'utf8'));
+    console.log(JSON.stringify({ ok: true, ...(await scaffoldInstance(options.directory, settings, { apply: Boolean(options.apply), packageArchive: options.package })) }));
+  } else if (command === 'adopt') {
+    if (!options.directory || options.tags.length || Object.keys(options).some(key => !['directory', 'tags'].includes(key)))
+      throw new Error('adopt requires --directory');
+    console.log(JSON.stringify({ ok: true, ...(await inspectInstance(options.directory)) }));
+  } else if (command === 'refresh') {
+    if (Object.keys(options).some(key => !['config', 'out', 'tags'].includes(key)) || options.tags.length)
+      throw new Error('refresh accepts only --config and --out');
+    console.log(JSON.stringify({ ok: true, ...(await refreshInstance(process.cwd(), { configPath: options.config, out: options.out })) }));
+  } else if (command === 'install-skills') {
+    if (Object.keys(options).some(key => !['config', 'dry-run', 'tags'].includes(key)) || options.tags.length)
+      throw new Error('install-skills accepts only --config and --dry-run');
+    console.log(JSON.stringify({ ok: true, ...(await installSkills({ configPath: options.config, dryRun: Boolean(options['dry-run']) })) }));
+  } else if (command === 'prepare-viewer') {
+    if (Object.keys(options).some(key => !['config', 'out', 'tags'].includes(key)) || options.tags.length)
+      throw new Error('prepare-viewer accepts only --config and --out');
+    console.log(JSON.stringify({ ok: true, ...(await prepareViewer({ configPath: options.config, out: options.out })) }));
   } else if (command === 'build') {
     if (options.source || options.env || options['public-url'] || options.allowDegraded || options.file || options.tags.length || options.analyze || options['operator-config'])
       throw new Error('Unsupported build option');
@@ -65,15 +119,20 @@ try {
   } else if (command === 'index') {
     if (options.source || options.env || options['public-url'] || options['base-url'] || options.apply || options.file || options.proposal || options.directory || options.tags.length || options.analyze || options['no-agent'])
       throw new Error('Unsupported index option');
-    console.log(JSON.stringify({ ok: true, ...(await buildIndex(options.config || 'config.json', options.out || 'dist/data', { dryRun: Boolean(options['dry-run']), operatorConfig: options['operator-config'] })) }));
+    console.log(JSON.stringify({ ok: true, ...(await buildIndex(options.config || 'config.json', options.out || 'dist/data', { dryRun: Boolean(options['dry-run']), operatorConfig: options['operator-config'], committedOKF: options['committed-okf'] })) }));
   } else if (command === 'deploy') {
     if (options.source || options.env || options['public-url'] || options['base-url'] || options.file || options.proposal || options.directory || options.tags.length || options.analyze || options['no-agent'] || (options.apply && options['dry-run']))
       throw new Error('Unsupported deploy option');
-    console.log(JSON.stringify({ ok: true, ...(await deploy(options.config || 'config.json', options.out || 'dist', { appPath: options['app-path'], apply: Boolean(options.apply), activate: Boolean(options.activate), operatorConfig: options['operator-config'] })) }));
+    console.log(JSON.stringify({ ok: true, ...(await deploy(options.config || 'config.json', options.out || 'dist', {
+      appPath: options['app-path'], apply: Boolean(options.apply), activate: Boolean(options.activate),
+      operatorConfig: options['operator-config'], expectedReview: options.review, requireReview: options['require-review'],
+    })) }));
   } else if (command === 'rollback') {
     if (!options['app-id'] || options.env || options.source || options.out || options.file || options.proposal || options.directory || options['app-path'] || options.activate || options.tags.length)
       throw new Error('rollback requires --app-id and optional --apply');
-    console.log(JSON.stringify({ ok: true, ...(await rollback(options.config || 'config.json', options['app-id'], { apply: Boolean(options.apply), operatorConfig: options['operator-config'] })) }));
+    console.log(JSON.stringify({ ok: true, ...(await rollback(options.config || 'config.json', options['app-id'], {
+      apply: Boolean(options.apply), operatorConfig: options['operator-config'], expectedReview: options.review, requireReview: options['require-review'],
+    })) }));
   } else {
     const { config, configURL, fetcher } = await readInstallation(
       options.config || "config.json",

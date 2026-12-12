@@ -26,6 +26,7 @@ export interface SuggestionIndex {
 export interface Config {
   site: { name: string; colors?: Record<string, string | Record<string, string>> };
   libraryUrl: string;
+  catalogUrl?: string;
   fullText?: { transcripts: boolean };
   display?: { title?: string; summary?: string; tags?: string; filters?: string[]; sort?: string; browseDate?: string };
 }

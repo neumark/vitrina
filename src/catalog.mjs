@@ -11,7 +11,7 @@ import { attachDescriptions } from "./descriptions.mjs";
 export async function loadCatalog(
   config,
   configURL,
-  { fetcher, strict = false, onStatus = (_status) => {} } = {},
+  { fetcher, strict = false, onStatus = (_status) => {}, onDirectory = () => {} } = {},
 ) {
   checkConfig(config);
   const ctx = context(config, configURL, fetcher);
@@ -67,6 +67,7 @@ export async function loadCatalog(
         }
         r.records = valid;
         results[source.id] = r;
+        onDirectory(r);
         diagnostics.push(...r.diagnostics);
       } catch (e) {
         if (required.has(source.id) || strict)

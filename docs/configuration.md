@@ -92,6 +92,10 @@ HTML and rendered Markdown are sanitized. MDX supports Markdown plus `<Callout>â
 
 `extensions` overrides allowed media extensions (lowercase, without dots). `exclude` contains library paths or directory prefixes. Hidden paths and `/vitrina/` are excluded by default. Choose a separate excluded path if installing the app elsewhere.
 
+To browse `.ged` files, include `"ged"` in `extensions`, keeping any other formats the library uses. Opening one shows an interactive family tree with name search, partners, ancestors and descendants. The viewer reads GEDCOM 5.x and 7 text in UTF-8, ASCII or BOM-marked UTF-16 (up to 16 MiB). For ANSEL exports, re-export in UTF-8. GEDZIP archives and linked media are not rendered.
+
+The browser fetches GEDCOM only when the file is opened, and people and relationships do not enter the library search index. For a `libraryUrl` on a different origin, that origin must allow the viewer's origin via CORS for the preview to load. Open and Download remain available if previewing fails.
+
 `limits` can override `concurrency`, `depth`, `directories`, `records`, `bytes`, `timeoutMs`, `retries`. Defaults are documented in the spec. Inventory limits cause an incomplete-source error, never a silently truncated library. Description indexing completes before search is presented as complete.
 
 `catalogUrl` bypasses live sources and reads a complete baked catalog or a release pointer. Schemas: `catalog.schema.json`, `catalog-pointer.schema.json`, `snapshot.schema.json`.
