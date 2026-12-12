@@ -15,12 +15,15 @@ import { viewerSchemas as schemas, viewerFiles } from './viewer-assets.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
-function verifyIndexMetadata(db, hash, okf) {
+function verifyIndexMetadata(db, hash, okf, sqlite, releaseId) {
   const get = db.prepare('SELECT value FROM meta WHERE key=?');
   if (get.get('catalog_hash')?.value !== hash) throw new Error('Full-text database does not match catalog');
   const fields = ['okfCommit', 'okfTree', 'inventoryScannedAt'];
   if (fields.some(field => get.get(field)?.value !== okf?.[field]))
     throw new Error('SQLite OKF provenance does not match the catalog pointer');
+  if (get.get('object_release')?.value !== sqlite?.releaseId ||
+    (sqlite && (sqlite.catalogHash !== hash || sqlite.releaseId !== releaseId)))
+    throw new Error('SQLite object release does not match the catalog pointer');
 }
 export const bootstrapFor = appId => Buffer.from(`<!doctype html><meta charset="utf-8"><title>Vitrina</title><script>location.replace(new URL('releases/${appId}/index.html'+location.search+location.hash,location.href))</script><noscript><a href="releases/${appId}/index.html">Open Vitrina</a></noscript>\n`);
 
@@ -51,7 +54,7 @@ export async function planDeploy(configPath = 'config.json', distPath = 'dist', 
   if (publicConfig.operator) throw new Error('Operator settings in browser config');
   if (config.site.basePath && publicConfig.site?.basePath !== config.site.basePath) throw new Error('Staged app base path differs from instance config');
   const pointer = validate(pointerSchema, JSON.parse(await readFile(join(dist, 'data/current.json'), 'utf8')));
-  if ((config.fullText?.transcripts || pointer.okf) && !pointer.fullTextUrl) throw new Error('SQLite search release is missing');
+  if ((config.fullText?.transcripts || pointer.okf || pointer.sqlite) && !pointer.fullTextUrl) throw new Error('SQLite search release is missing');
   const keys = ['catalogUrl', 'suggestionsUrl', 'browseUrl', ...(pointer.fullTextUrl ? ['fullTextUrl'] : [])];
   const releaseIds = new Set(), dataNames = [];
   for (const field of keys) {
@@ -73,7 +76,7 @@ export async function planDeploy(configPath = 'config.json', distPath = 'dist', 
   if (pointer.fullTextUrl) {
     const { DatabaseSync } = await import('node:sqlite').catch(() => { throw new Error('Full-text deploy verification requires node:sqlite'); });
     const db = new DatabaseSync(join(dist, 'data', pointer.fullTextUrl), { readOnly: true });
-    try { verifyIndexMetadata(db, hash, pointer.okf); }
+    try { verifyIndexMetadata(db, hash, pointer.okf, pointer.sqlite, dataId); }
     finally { db.close(); }
   }
   const prefix = base.replace(/\/$/, '');
@@ -81,6 +84,7 @@ export async function planDeploy(configPath = 'config.json', distPath = 'dist', 
     catalogUrl: 'catalog.json', suggestionsUrl: 'suggestions.json', browseUrl: 'browse.json',
     ...(pointer.fullTextUrl ? { fullTextUrl: 'fulltext.sqlite' } : {}),
     ...(pointer.okf ? { okf: pointer.okf } : {}),
+    ...(pointer.sqlite ? { sqlite: pointer.sqlite } : {}),
   }, null, 2) + '\n');
   data.push({ name: `releases/${dataId}/current.json`, file: null, bytes: pinnedPointer, digest: sha(pinnedPointer) });
   const appNames = [...viewerFiles, 'config.json', ...schemas];
@@ -265,7 +269,7 @@ export async function rollback(configPath, appId, options = {}) {
   if (!match) throw new Error('Retained app does not pin an immutable data release');
   const dataBase = `${prefix}/data/releases/${match[1]}`;
   const pointer = validate(pointerSchema, JSON.parse((await readRequired(dataBase + '/current.json')).toString('utf8')));
-  if (pointer.catalogUrl !== 'catalog.json' || pointer.suggestionsUrl !== 'suggestions.json' || pointer.browseUrl !== 'browse.json' || ((targetConfig.fullText?.transcripts || pointer.okf || pointer.fullTextUrl) && pointer.fullTextUrl !== 'fulltext.sqlite'))
+  if (pointer.catalogUrl !== 'catalog.json' || pointer.suggestionsUrl !== 'suggestions.json' || pointer.browseUrl !== 'browse.json' || ((targetConfig.fullText?.transcripts || pointer.okf || pointer.sqlite || pointer.fullTextUrl) && pointer.fullTextUrl !== 'fulltext.sqlite'))
     throw new Error('Retained data pointer is invalid');
   const catalog = validate('catalog', JSON.parse((await readRequired(dataBase + '/catalog.json')).toString('utf8')));
   const hash = await catalogFingerprint(catalog, targetConfig);
@@ -281,7 +285,7 @@ export async function rollback(configPath, appId, options = {}) {
       await writeFile(file, bytes);
       const { DatabaseSync } = await import('node:sqlite');
       const db = new DatabaseSync(file, { readOnly: true });
-      try { verifyIndexMetadata(db, hash, pointer.okf); }
+      try { verifyIndexMetadata(db, hash, pointer.okf, pointer.sqlite, match[1]); }
       finally { db.close(); }
     } finally { await rm(work, { recursive: true, force: true }); }
   }

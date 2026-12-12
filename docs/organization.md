@@ -49,6 +49,8 @@ Detailed notes belong here.
 
 Vitrina supports both direct media links and concept links. Standard Markdown asset links and `resource` references resolve within the library bundle. Root-relative OKF links refer to the library root, even if its URL is nested under `/library/`. A navigation-only concept is not a media file. The same file discovered through multiple paths is deduplicated.
 
+To keep multiple editions together in the SQLite viewer, add an instance-unique `x-vitrina.id` and list the additional `x-vitrina.editions` on a single indexed OKF concept. Keep `resource` as the default. Each edition uses the same relative or library-rooted link syntax and can have a `label`. See the [PDF/EPUB example](../specs/installation-and-viewer.md#objects-and-editions). Commit the reviewed sidecar before preparing a committed index.
+
 Indexes are explicit navigation: when linking to a subdirectory, ensure its `index.md` exists. JSON manifests similarly require explicit child `includes`. Apache is different: it discovers uploaded files by requesting each included directory. Deep trees cost additional requests; use compact JSON/Sheet snapshots if the collection grows large.
 
 Contributors upload by SFTP or WebDAV. Prefer an excluded temporary suffix while a file is uploading, then rename it after completion. Uploading media does not automatically update an OKF index, Sheet or JSON manifest. The agent should update those sources as part of the content workflow.

@@ -42,6 +42,10 @@ try {
   server = createServer({ key: await readFile(key), cert: await readFile(cert) }, async (req, res) => {
     try {
       const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+      if (pathname === '/') {
+        res.setHeader('content-type', 'text/html');
+        return res.end('<title>Index of /</title><h1>Index of /</h1><a href="story.pdf">story.pdf</a><a href="story-alternate.epub">story-alternate.epub</a>');
+      }
       const path = resolve(storage, '.' + pathname);
       if (!path.startsWith(storage + sep)) { res.writeHead(403).end(); return; }
       res.setHeader('content-type', ({ '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.wasm': 'application/wasm', '.wav': 'audio/wav' })[extname(path)] || 'application/octet-stream');
@@ -96,6 +100,67 @@ try {
   assert.equal(returned.activated, true);
   for (const alias of aliases) await expectFiles(alias + '/vitrina/index.html', 1, alias);
   await expectFiles(aliases[1] + `/vitrina/releases/${second.appId}/index.html`, 2, aliases[1]);
+
+  config.directorySources = [{ id: 'legacy', type: 'apache', url: '/' }];
+  await writeFile(configPath, JSON.stringify(config));
+  const groupedDist = join(root, 'grouped');
+  await prepareViewer({ configPath, out: groupedDist, fetcher: async () => new Response(await readFile(archive)) });
+  await writeFile(join(storage, 'story.pdf'), 'synthetic PDF');
+  await writeFile(join(storage, 'story-alternate.epub'), 'synthetic EPUB');
+  await writeFile(join(library, 'story.md'), `---
+type: book
+title: One Story
+resource: story.pdf
+x-vitrina:
+  id: one-story
+  editions:
+    - resource: story-alternate.epub
+      label: E-book
+    - resource: missing.epub
+---
+
+A story in two formats.`);
+  await writeFile(indexPath, (await readFile(indexPath, 'utf8')) + '- [Story](story.md)\n');
+  execFileSync('git', ['add', 'library'], { cwd: root });
+  execFileSync('git', ['-c', 'user.name=Vitrina test', '-c', 'user.email=test@example.invalid',
+    'commit', '-qm', 'Grouped catalog'], { cwd: root });
+  // The earlier synthetic release published a valid baseline; its root has since
+  // changed only locally and the indexed edition group can safely be published.
+  const group = await buildIndex(configPath, join(groupedDist, 'data'), { committedOKF: true });
+  assert.deepEqual(group.missingEditions, [{ id: 'one-story', path: '/missing.epub' }]);
+  await deploy(configPath, groupedDist, { apply: true, activate: true });
+  const objects = await browser.newPage({ ignoreHTTPSErrors: true });
+  let listRequests = 0, legacyRequests = 0;
+  objects.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/') listRequests++;
+    if (url.pathname.endsWith('/catalog.json')) legacyRequests++;
+  });
+  const start = Date.now();
+  await objects.goto(aliases[0] + '/vitrina/index.html');
+  await objects.getByRole('link', { name: 'One Story' }).waitFor();
+  assert.equal(await objects.getByRole('link', { name: 'One Story' }).count(), 1);
+  console.log(`Indexed viewer cold startup to first group: ${Date.now() - start}ms`);
+  await objects.getByRole('searchbox').fill('alternate');
+  await objects.getByRole('button', { name: 'Search', exact: true }).click();
+  await objects.getByText('1 entry', { exact: true }).waitFor();
+  await objects.getByRole('link', { name: 'One Story' }).click();
+  await objects.getByRole('link', { name: 'E-book' }).click();
+  await objects.locator('a[aria-current="true"]').filter({ hasText: 'E-book' }).waitFor();
+  assert.match(await objects.getByRole('link', { name: 'Open file' }).getAttribute('href'), /story-alternate\.epub$/);
+  await objects.goto(aliases[0] + '/vitrina/index.html#/file?path=%2Fstory-alternate.epub');
+  await objects.getByRole('heading', { name: 'One Story' }).waitFor();
+  await objects.goto(aliases[0] + '/vitrina/index.html#/?q=unmatched');
+  await objects.getByText('No files match.').waitFor();
+  assert.equal(listRequests, 0);
+  assert.equal(legacyRequests, 0);
+  await objects.route('**/fulltext.sqlite', route => route.fulfill({ status: 200, body: 'invalid database' }));
+  await objects.goto(aliases[0] + '/vitrina/index.html');
+  await objects.getByText('SQLite catalog unavailable. Directory mode', { exact: false }).waitFor();
+  await objects.getByRole('link', { name: 'story-alternate.epub', exact: true }).waitFor();
+  await objects.getByRole('link', { name: 'story.pdf', exact: true }).waitFor();
+  assert.equal(listRequests, 1);
+  await objects.close();
   assert.deepEqual(errors, []);
   console.log('Two-host old/new release and manual rollback browser checks passed.');
 } finally {

@@ -124,6 +124,7 @@ const mediaExt = [
   "gif",
   "avif",
   "pdf",
+  "epub",
 ];
 export function excluded(path, config) {
   return (
@@ -411,7 +412,17 @@ export async function okf(source, ctx) {
   const seen = new Set(),
     active = new Set(),
     records = new Map(),
-    descriptions = new Map();
+    descriptions = new Map(),
+    groups = new Map(),
+    concepts = new Set();
+  const resolveResource = (resource, from) => {
+    if (typeof resource !== 'string' || resource.startsWith('//') || resource.includes('\\'))
+      throw new Error('Invalid OKF resource');
+    const url = new URL(resource.startsWith('/') ? resource.slice(1) : resource,
+      resource.startsWith('/') ? ctx.config.libraryUrl : from);
+    if (url.search || url.hash) throw new Error('OKF resources must be file paths');
+    return urlKey(url.href, from, ctx.config.libraryUrl);
+  };
   function add(p, metadata, rank) {
     if (!eligible(p, ctx.config)) return;
     const old = records.get(p);
@@ -449,18 +460,17 @@ export async function okf(source, ctx) {
         continue;
       }
       if (p.endsWith(".md")) {
+        if (concepts.has(u.href)) continue;
+        concepts.add(u.href);
         const concept = frontmatter(await ctx.request(u.href));
-        if (!concept.data.type || typeof concept.data.resource !== "string")
+        const group = concept.data['x-vitrina'];
+        if (group === undefined && (!concept.data.type || typeof concept.data.resource !== "string"))
           continue;
         let target;
         try {
-          const resource = concept.data.resource;
-          const resolved = new URL(
-            resource.startsWith("/") ? resource.slice(1) : resource,
-            resource.startsWith("/") ? ctx.config.libraryUrl : u.href,
-          );
-          target = urlKey(resolved.href, u.href, ctx.config.libraryUrl);
-        } catch {
+          target = resolveResource(concept.data.resource, u.href);
+        } catch (error) {
+          if (group !== undefined) throw new Error(`Invalid grouped resource in ${p}: ${error.message}`);
           continue;
         }
         const metadata = {};
@@ -469,13 +479,27 @@ export async function okf(source, ctx) {
             metadata[field] = concept.data[field];
         if (concept.data.description !== undefined)
           metadata.summary = concept.data.description;
-        add(target, metadata, 2);
-        descriptions.set(target, {
-          path: target,
-          format: "md",
-          content: concept.body,
-          url: u.href,
-        });
+        const members = [{ path: target }];
+        if (group !== undefined) {
+          if (!concept.data.type || !group || typeof group.id !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(group.id)
+            || group.id.length > 128 || !Array.isArray(group.editions) || !group.editions.length || group.editions.length > 100)
+            throw new Error(`Invalid edition group in ${p}`);
+          if (groups.has(group.id)) throw new Error(`Duplicate OKF object ID: ${group.id}`);
+          const memberPaths = new Set([target]);
+          for (const edition of group.editions) {
+            if (!edition || (edition.label !== undefined && (typeof edition.label !== 'string' || !edition.label.trim() || edition.label.length > 128)))
+              throw new Error(`Invalid edition label in ${p}`);
+            const path = resolveResource(edition.resource, u.href);
+            if (memberPaths.has(path)) throw new Error(`Duplicate edition path in ${p}: ${path}`);
+            memberPaths.add(path);
+            members.push({ path, ...(edition.label ? { label: edition.label } : {}) });
+          }
+          groups.set(group.id, { id: group.id, members });
+        }
+        for (const { path } of members) {
+          add(path, metadata, 2);
+          descriptions.set(path, { path, format: "md", content: concept.body, url: u.href });
+        }
       } else {
         const summary = a.parentElement?.textContent
           ?.split(/\s[-–]\s/)
@@ -492,7 +516,7 @@ export async function okf(source, ctx) {
   return recordsResult(
     source.id,
     [...records.values()].map(({ rank, ...r }) => r),
-    { descriptions: [...descriptions.values()] },
+    { descriptions: [...descriptions.values()], groups: [...groups.values()] },
   );
 }
 export async function loadDirectory(source, ctx) {

@@ -1,0 +1,57 @@
+// Browser-side connection to the primary SQLite catalog ([VIT-43](../tickets/VIT-43.md)).
+import type { Config, FullTextHit, Item } from '../src/ui-model.ts';
+
+export type IndexedItem = Item & { objectId?: string; browseFolder?: string; editions?: { path: string; label?: string }[]; hit?: FullTextHit };
+type Folder = { path: string; name: string; count: number };
+export type IndexedPage = {
+  missingFolder?: true; items: IndexedItem[]; folders: Folder[]; folder?: Folder;
+  total: number; page: number; pages: number; folderPage: number; folderPages: number; facets: Record<string, string[]>;
+};
+type Request = { kind: 'info' } | { kind: 'file' | 'object'; key: string; edition?: string } |
+  { kind: 'page'; folder: string | null; recursive: boolean; query: string; page: number; folderPage: number; filters: [string, string][] };
+
+export const objectHref = (id: string, edition?: string) =>
+  '#/object?' + new URLSearchParams(edition ? { id, edition } : { id });
+
+type Pointer = { version?: number; sqlite?: { catalogHash: string; releaseId: string }; fullTextUrl?: string };
+export async function readIndexPointer(config: Config, configURL: string) {
+  if (!config.catalogUrl) return null;
+  const pointerUrl = new URL(config.catalogUrl, configURL);
+  const response = await fetch(pointerUrl, { signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) return null;
+  const pointer = await response.json() as Pointer;
+  if (!pointer.sqlite) return null;
+  const url = new URL(pointer.fullTextUrl || '', pointerUrl);
+  if (pointer.version !== 1 || url.origin !== location.origin ||
+    !url.pathname.startsWith(new URL('.', pointerUrl).pathname) || !pointer.fullTextUrl ||
+    !/^[a-z0-9-]+$/.test(pointer.sqlite.releaseId) || !/^[a-f0-9]{64}$/.test(pointer.sqlite.catalogHash))
+    throw new Error('Invalid SQLite catalog pointer');
+  return { url: url.href, ...pointer.sqlite };
+}
+
+export class IndexedCatalog {
+  private readonly worker = new Worker(new URL('./fulltext-worker.js', import.meta.url), { type: 'module' });
+  private readonly pending = new Map<number, (data?: { result: unknown; error?: string }) => void>();
+  private id = 0;
+  constructor(private readonly pointer: NonNullable<Awaited<ReturnType<typeof readIndexPointer>>>, private readonly config: Config) {
+    this.worker.onmessage = ({ data }) => this.pending.get(data.id)?.(data);
+    this.worker.onerror = () => this.close();
+  }
+  request<T>(request: Request): Promise<T> {
+    const id = ++this.id;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => this.close(), 20_000);
+      this.pending.set(id, response => {
+        this.pending.delete(id);
+        clearTimeout(timer);
+        if (!response || response.error) reject(new Error('SQLite catalog could not be queried'));
+        else resolve(response.result as T);
+      });
+      this.worker.postMessage({ id, ...this.pointer, config: { display: this.config.display }, objects: request });
+    });
+  }
+  close() {
+    this.worker.terminate();
+    for (const settle of this.pending.values()) settle();
+  }
+}

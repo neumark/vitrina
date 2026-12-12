@@ -32,6 +32,15 @@
         "inventoryScannedAt": {"type": "string", "format": "date-time"}
       }
     },
+    "sqlite": {
+      "type": "object",
+      "required": ["releaseId", "catalogHash"],
+      "additionalProperties": false,
+      "properties": {
+        "releaseId": {"type": "string", "pattern": "^[a-z0-9-]+$"},
+        "catalogHash": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+      }
+    },
     "$schema": {
       "type": "string"
     }
