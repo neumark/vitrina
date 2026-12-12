@@ -10,7 +10,7 @@ import { startAdminServer } from '../src/admin-server.mjs';
 
 const [revision, adopted, baseURL] = process.argv.slice(2).filter(arg => !arg.startsWith('--'));
 if (!/^[a-f0-9]{40}$/.test(revision || ''))
-  throw new Error('Usage: node scripts/admin-production-check.mjs COMMIT [INSTANCE_DIR [BASE_URL]] [--github-cli]');
+  throw new Error('Usage: node scripts/admin-production-check.mjs COMMIT [INSTANCE_DIR [BASE_URL]] [--github-cli] [--create|--deny-loopback|--foreign-mount]');
 const authenticatedGitHub = process.argv.includes('--github-cli');
 const deny = process.argv.includes('--deny-loopback');
 const foreignMount = process.argv.includes('--foreign-mount');
@@ -86,6 +86,12 @@ try {
     });
   }
   const page = await context.newPage();
+  const operations = [];
+  page.on('request', request => {
+    if (new URL(request.url()).origin === session.endpoint && request.method() === 'POST') {
+      operations.push(request.postDataJSON()?.operation);
+    }
+  });
   const locator = new URLSearchParams({ 'ir-endpoint': session.endpoint, 'ir-token': session.token });
   const stage = foreignMount ? '' : 'bundle/admin/';
   const url = `https://immediately.run/present/github/neumark/vitrina/${revision}/${stage}#${locator}`;
@@ -109,7 +115,10 @@ try {
     assert.doesNotMatch(await wizard.locator('body').innerText(), new RegExp(session.token));
     if (adopted && baseURL) {
       await wizard.getByRole('button', { name: 'Check read access' }).click();
-      await wizard.getByText('"readAccess": true', { exact: false }).waitFor({ timeout: 120_000 });
+      const read = wizard.getByText('"readAccess": true', { exact: false });
+      const error = wizard.getByRole('alert');
+      await read.or(error).waitFor({ timeout: 120_000 });
+      if (await error.count()) throw new Error(`Storage Box read check failed: ${await error.innerText()}`);
     }
     if (create) {
       await wizard.getByLabel('Site name').fill('Vitrina production smoke fixture');
@@ -119,7 +128,13 @@ try {
       await wizard.getByRole('heading', { name: 'Review install' }).waitFor();
       await assert.rejects(stat(directory), { code: 'ENOENT' });
       await wizard.getByRole('button', { name: 'Confirm install' }).click();
-      await wizard.getByRole('heading', { name: 'Vitrina production smoke fixture' }).waitFor();
+      const installed = wizard.getByRole('heading', { name: 'Vitrina production smoke fixture' });
+      const error = wizard.getByRole('alert');
+      await installed.or(error).waitFor({ timeout: hostBuild ? 25_000 : 100_000 }).catch(async () => {
+        const content = await wizard.locator('body').innerText({ timeout: 1000 }).catch(() => '');
+        throw new Error(`Synthetic installation did not finish (local requests: ${operations.join(', ')}).\n${content.replaceAll(session.token, '[session token]')}`);
+      });
+      if (await error.count()) throw new Error(await error.innerText());
       assert.equal((await stat(join(directory, '.env'))).mode & 0o777, 0o600);
     }
     console.log(`${hostBuild ? 'Candidate' : 'Production'} wizard ${adopted ? 'adoption' : 'install'} passed in Chrome ${browser.version()}${authenticatedGitHub ? ' (public repository reads via authenticated GitHub CLI)' : ''}.`);

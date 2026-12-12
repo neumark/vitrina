@@ -44,6 +44,19 @@ export function Wizard({ request }: { request: Request }) {
     {error && <p role="alert">{error}</p>}
     {!status && <p>Start the pinned Vitrina CLI and allow the browser to connect to the local service. <button disabled={busy} onClick={() => void load()}>Retry connection</button></p>}
     {status && <p>Local project: <code>{status.root}</code></p>}
+    {review && <section aria-label="Review plan">
+      <h2>Review {review.action}</h2>
+      {review.response.plan.entryPoint && <p>Live entry: <code>{review.response.plan.entryPoint}</code></p>}
+      {review.response.plan.appId && <p>Release: <code>{review.response.plan.appId}</code></p>}
+      <button type="button" disabled={busy} onClick={() => setReview(undefined)}>Cancel</button>{' '}
+      <button type="button" disabled={busy} onClick={() => void run(async () => {
+        setReview(undefined);
+        setResult(await ask<Record<string, unknown>>(review.action, { approval: review.response.approval }));
+        setStatus(await ask<Status>('status'));
+      })}>Confirm {review.action}</button>
+      <ul>{[...(review.response.plan.files || []), ...(review.response.plan.paths || []), ...(review.response.plan.okfPaths || [])]
+        .map((path, i) => <li key={i}><code>{path}</code></li>)}</ul>
+    </section>}
     {status?.mode === 'install' && <form onSubmit={event => event.preventDefault()} onKeyDown={event => reviewOnEnter(event, 'install')}>
       <fieldset disabled={busy}>
         <legend>Configure the new library</legend>
@@ -70,19 +83,6 @@ export function Wizard({ request }: { request: Request }) {
         <label>Retained app release ID <input name="appId" required pattern="[a-f0-9]{24}" /></label>{' '}
         <button disabled={busy} type="button" onClick={event => reviewForm(event.currentTarget.form, 'rollback')}>Review rollback</button>
       </form>
-    </section>}
-    {review && <section aria-label="Review plan">
-      <h2>Review {review.action}</h2>
-      {review.response.plan.entryPoint && <p>Live entry: <code>{review.response.plan.entryPoint}</code></p>}
-      {review.response.plan.appId && <p>Release: <code>{review.response.plan.appId}</code></p>}
-      <ul>{[...(review.response.plan.files || []), ...(review.response.plan.paths || []), ...(review.response.plan.okfPaths || [])]
-        .map((path, i) => <li key={i}><code>{path}</code></li>)}</ul>
-      <button disabled={busy} onClick={() => setReview(undefined)}>Cancel</button>{' '}
-      <button disabled={busy} onClick={() => void run(async () => {
-        setReview(undefined);
-        setResult(await ask<Record<string, unknown>>(review.action, { approval: review.response.approval }));
-        setStatus(await ask<Status>('status'));
-      })}>Confirm {review.action}</button>
     </section>}
     {busy && <p role="status">Waiting for the local Vitrina process…</p>}
     {result && <section><h2>Result</h2><pre>{JSON.stringify(result, null, 2)}</pre></section>}
