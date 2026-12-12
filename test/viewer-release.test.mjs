@@ -63,9 +63,13 @@ test('viewer preparation pins the download, validates entries and never publishe
 });
 
 test('a packed CLI prepares the pinned viewer, activates two releases and rolls back', async t => {
-  const { root, archive, pack } = await fixture(t);
-  await pack();
+  const { root, pinPath } = await fixture(t);
+  const archive = join(root, 'vitrina-viewer.zip');
+  const pin = JSON.parse(execFileSync(process.execPath, ['scripts/package-viewer.mjs', archive], { encoding: 'utf8' }));
   const [pkg] = JSON.parse(execFileSync('npm', ['pack', '--json', '--pack-destination', root], { encoding: 'utf8' }));
+  assert.equal(pin.tag, `v${pkg.version}`);
+  assert.equal(pin.sha256, digest(await readFile(archive)));
+  await writeFile(pinPath, JSON.stringify(pin));
   await execFileSync('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', join(root, pkg.filename)], {
     cwd: root, timeout: 45_000, stdio: 'pipe',
   });
@@ -73,7 +77,7 @@ test('a packed CLI prepares the pinned viewer, activates two releases and rolls 
   await writeFile(shim, `
     import { readFile } from 'node:fs/promises';
     globalThis.fetch = async url => {
-      if (url.href !== 'https://github.com/neumark/vitrina/releases/download/${tag}/vitrina-viewer.zip') throw new Error('Unexpected request');
+      if (url.href !== 'https://github.com/neumark/vitrina/releases/download/${pin.tag}/vitrina-viewer.zip') throw new Error('Unexpected request');
       return new Response(await readFile(${JSON.stringify(archive)}));
     };`);
   const cli = (...args) => JSON.parse(execFileSync(process.execPath, [
@@ -92,7 +96,7 @@ test('a packed CLI prepares the pinned viewer, activates two releases and rolls 
   for (const name of [skills.manifest, ...skills.actions.map(item => item.path)]) assert.ok(visible.includes(name));
   git('add', 'library');
   git('-c', 'user.name=Vitrina test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'Library');
-  assert.equal(cli('prepare-viewer').tag, tag);
+  assert.equal(cli('prepare-viewer').tag, pin.tag);
   cli('index', '--committed-okf');
   const app = join(root, 'dist/app.js'), appBytes = await readFile(app);
   await writeFile(app, 'unexpected edit');

@@ -22,10 +22,10 @@ test('built-in viewers dispatch by MIME and another MIME registers without chang
   }
   assert.equal(viewerFor('/book.pdf'), undefined);
   assert.equal(viewerFor('/folder.wav/file'), undefined);
-  assert.equal(viewerFor('/tree.ged'), undefined);
-  const TestGedcomViewer = ({ title }) => React.createElement('p', null, title);
-  const Gedcom = viewerFor('/tree.ged',
-    new Map([['ged', 'application/vnd.example.gedcom']]),
-    new Map([['application/vnd.example.gedcom', TestGedcomViewer]]));
-  assert.equal(renderToStaticMarkup(React.createElement(Gedcom, props)), '<p>Preview</p>');
+  assert.equal(typeof viewerFor('/tree.GED'), 'function');
+  const TestViewer = ({ title }) => React.createElement('p', null, title);
+  const Additional = viewerFor('/file.example',
+    new Map([['example', 'application/vnd.example']]),
+    new Map([['application/vnd.example', TestViewer]]));
+  assert.equal(renderToStaticMarkup(React.createElement(Additional, props)), '<p>Preview</p>');
 });

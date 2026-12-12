@@ -1,0 +1,37 @@
+0 HEAD
+1 GEDC
+2 VERS 7.0.17
+0 @I1@ INDI
+1 NAME Alice /Sample/
+1 BIRT
+2 DATE 12 MAY 1970
+2 PLAC Example City
+1 FAMC @F1@
+1 FAMS @F2@
+1 NOTE https://example.invalid/never-load
+0 @I2@ INDI
+1 NAME Bianca /Sample/
+1 FAMC @F3@
+0 @I3@ INDI
+1 NAME Mark /Sample/
+0 @I4@ INDI
+1 NAME Riley /Example/
+1 FAMC @F2@
+0 @I5@ INDI
+1 NAME Jamie /Example/
+0 @I6@ INDI
+1 NAME Áron /Example/
+1 DEAT
+2 DATE ABT 1980
+0 @I7@ INDI
+1 NAME <img src="/never-load" onerror="window.__gedcomAttack=true">
+0 @F1@ FAM
+1 HUSB @I3@
+1 WIFE @I2@
+1 CHIL @I1@
+0 @F2@ FAM
+1 HUSB @I5@
+0 @F3@ FAM
+1 HUSB @I6@
+1 CHIL @I2@
+0 TRLR

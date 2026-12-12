@@ -10,15 +10,35 @@
 8. Prepare the exact upload set. Upload app assets to its dedicated directory using SFTP/WebDAV; upload immutable `data/releases/<id>/` before updating `data/current.json`. Never use a recursive delete against contributor media. Keep the prior release available. On a host supporting rename/MOVE, upload a temporary pointer and rename it last. Do not assume separate uploads form a transaction.
 9. Deploy only within the operator's authorization. Verify the app page, the Apache root index if configured, one playable file, deep links, source refresh and baked freshness. For baked mode, confirm there are no Google/listing requests from the page. A failed pointer update should leave the old release usable.
 
-The CLI prepares local releases and performs read-only diagnostics. It does not configure Hetzner accounts or automatically publish to remote storage. Use the operator's existing SFTP/WebDAV tooling; never shell-source `.env` to feed it. A wrapper consuming `.env` must use data-only parsing like `src/node-tools.mjs` and avoid logging credentials.
+The CLI does not configure Hetzner accounts. For the manual workflow above, use your existing SFTP/WebDAV tooling; the wizard and CLI can also deploy through a configured transport after explicit approval. Never shell-source `.env` to feed a transport. A wrapper consuming `.env` must use data-only parsing like `src/node-tools.mjs` and avoid logging credentials.
 
 For a Git-owned `library/`, use `vitrina index --committed-okf` to index the committed Markdown rather than the worktree. The receipt and SQLite index identify that commit, its OKF tree and the time of the storage scan. Commit reviewed OKF edits before running it. Activation rejects a release if the committed OKF tree has advanced since indexing; unrelated commits do not block it.
 
-## Developer installer
+## Reinstall an existing instance
 
-The immediately.run admin bundle and loopback CLI are available as a pinned production pilot; see [VIT-45](../tickets/VIT-45.md) for the rollout and verification. A development CLI can open the approved wizard with `--bundle-ref` and the full commit from the rollout. For an existing installation, invoke `vitrina admin --directory PATH --bundle-ref COMMIT --read-only`; supply the authorized Storage Box `--base-url` to check a host-neutral configuration. The published npm package is still 0.1.4.
+Use the existing instance Git repository and preserve its configuration, library paths, metadata schema and `library/` Markdown. Install an exact released CLI version that includes the wizard. For a legacy instance without `viewer-release.json`, record the exact `{ "tag": ..., "sha256": ... }` published with the reviewed viewer archive.
 
-The headless workflow is available in this checkout:
+Start with `npx --no-install vitrina admin --read-only --base-url https://YOUR-SUBACCOUNT.your-storagebox.de/` from the instance directory. Check HTTPS access and physical inventory separately. On an empty Storage Box the HTTPS root listing can succeed while **Check read access** returns 404 if the existing config expects a remote OKF `index.md` that has not been published yet. **Check inventory transport** uses SSH/rsync and committed local Markdown and can pass with zero files.
+
+Restore contributor files at their original paths if you want them in the first index. Leave generated app entries, app releases and data releases out of the restore. For Git-owned Markdown, check the existing remote baseline before activation: `.vitrina/okf-baseline.json` records files that were previously published. If it expects files that are now missing, activation will stop with **Remote OKF drift**. Verify that the loss was intentional, then reconcile the tracked notes against the backup and the recorded hashes. For a verified empty replacement, retain the old baseline separately before starting with a fresh one. Do not clear the baseline to bypass a conflict with existing remote files.
+
+Reopen admin without `--read-only` after reviewing the target. Start with a new ignored staging directory: move any old `dist/` aside before choosing **Prepare viewer and catalog**. Review activation and verify the installed site as described in the [quickstart](../README.md#quickstart-install-on-hetzner-storage-box).
+
+## Production pilot
+
+The public `npx` install is waiting for a compatible npm release, an exact matching host grant and a published viewer archive. In the meantime, the checkout CLI can open the existing production pilot for inspection:
+
+```sh
+node bin/vitrina.mjs admin --read-only --directory /path/to/instance \
+  --bundle-ref 63e13217047beb290f440e44d751c6e1cfba7e4f \
+  --base-url https://YOUR-SUBACCOUNT.your-storagebox.de/
+```
+
+Run this from the Vitrina checkout after `npm ci`; keep the terminal open and the printed connection link private. The pin is from the [pilot rollout](https://github.com/immediately-run/deploy/actions/runs/48967637686). This verifies the hosted wizard connection without using the published npm entry point. The pilot cannot complete a normal archive-based installation while the release artifacts are missing.
+
+## Headless installer
+
+The headless workflow is available in the checkout:
 
 1. Write a local settings JSON object with `config` (the installation config) and `viewer` (the exact `{ "tag": ..., "sha256": ... }` pin from the reviewed GitHub Release).
 2. `vitrina init --directory my-library --settings settings.json` previews the scaffold. Add `--apply` to create the project. During development, `--package /path/to/packed-vitrina.tgz` explicitly selects a local npm pack; do not use that machine-specific dependency for a portable install.
@@ -29,6 +49,7 @@ The headless workflow is available in this checkout:
 ## Troubleshooting
 
 - **HTTP 401/403:** check subaccount access and credentials with the operator; do not retry indefinitely.
+- **Hosted wizard never shows “Local project”:** check whether Chrome can load the pinned repo from GitHub. If the GitHub API returns 403 with no quota remaining, wait for the quota to reset before retrying.
 - **Not an Apache index:** an index page or login page may be replacing the listing. Verify the configured root URL.
 - **Missing Google data:** verify Sheet public readability and Doc publication; distinguish an empty source from a failed response.
 - **Empty join:** compare full library paths, including case and spaces. Do not match by basename.
