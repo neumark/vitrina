@@ -6,7 +6,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { chromium } from 'playwright';
-import { startAdminServer } from '../src/admin-server.mjs';
+import { adminLaunchURL, startAdminServer } from '../src/admin-server.mjs';
 
 const [revision, adopted, baseURL] = process.argv.slice(2).filter(arg => !arg.startsWith('--'));
 if (!/^[a-f0-9]{40}$/.test(revision || ''))
@@ -28,7 +28,9 @@ try {
     packageArchive = join(work, JSON.parse(stdout)[0].filename);
   }
   session = await startAdminServer({
-    directory, mode: adopted ? 'admin' : 'install', baseURL, readOnly: !create, packageArchive,
+    directory, mode: adopted ? 'admin' : 'install', revision, baseURL, readOnly: Boolean(adopted), packageArchive,
+    // --create is restricted above to the disposable fixture instance.
+    confirmEffect: async effect => create && effect.operation === 'install' && effect.root === directory,
   });
   browser = await chromium.launch({ channel: 'chrome' });
   const context = await browser.newContext();
@@ -86,24 +88,37 @@ try {
     });
   }
   const page = await context.newPage();
-  const operations = [];
+  let localPosts = 0;
   page.on('request', request => {
-    if (new URL(request.url()).origin === session.endpoint && request.method() === 'POST') {
-      operations.push(request.postDataJSON()?.operation);
+    if (new URL(request.url()).origin === session.origin && request.method() === 'POST') {
+      localPosts++;
     }
   });
-  const locator = new URLSearchParams({ 'ir-endpoint': session.endpoint, 'ir-token': session.token });
-  const stage = foreignMount ? '' : 'bundle/admin/';
-  const url = `https://immediately.run/present/github/neumark/vitrina/${revision}/${stage}#${locator}`;
-  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  const url = new URL(adminLaunchURL(session));
+  if (foreignMount) url.pathname = url.pathname.replace(/\/bundle\/admin\/$/, '/');
+  await page.goto(url.href, { waitUntil: 'domcontentloaded' });
   const wizard = page.frameLocator('iframe[src^="https://sandbox"]');
+  const inspect = page.getByRole('button', { name: 'Inspect local companion', exact: true });
+  const allow = page.getByRole('button', { name: 'Allow these methods', exact: true });
+  try {
+    await page.waitForFunction(() => !window.location.hash.includes('ir-companion'), undefined, { timeout: 15_000 });
+  } catch {
+    throw new Error('Production has not consumed the generic companion launch field.');
+  }
+  assert.equal(localPosts, 0, 'No discovery request is allowed before Inspect');
+  if (!foreignMount) {
+    await inspect.click({ timeout: 45_000 });
+    if (!deny) await allow.click({ timeout: 15_000 });
+  }
   if (deny || foreignMount) {
-    const refusal = deny ? 'Could not reach Vitrina' : 'Open the pinned Vitrina wizard from its CLI';
-    await wizard.getByRole('alert').getByText(refusal, { exact: false }).waitFor({ timeout: 45_000 });
-    assert.equal(await wizard.getByText('Local project:', { exact: false }).count(), 0);
-    console.log(`${hostBuild ? 'Candidate' : 'Production'} wizard refused ${deny ? 'denied Chrome loopback permission' : 'a different mount'}.`);
+    await page.getByRole('alert').getByText(/companion/i).waitFor({ timeout: 45_000 });
+    assert.equal(localPosts, 0, 'No HTTP POST on browser denial or an ineligible stage');
+    assert.equal(await allow.count(), 0);
+    console.log(`${hostBuild ? 'Candidate' : 'Production'} refused ${deny ? 'denied Chrome loopback permission' : 'a different mount'}.`);
   } else {
     try {
+      const retry = wizard.getByRole('button', { name: 'Retry connection' });
+      if (await retry.isVisible()) await retry.click();
       await wizard.getByRole('heading', { name: adopted ? 'Vitrina administration' : 'Install Vitrina', exact: true })
         .waitFor({ timeout: 45_000 });
       await wizard.getByText('Local project:', { exact: false }).waitFor({ timeout: 10_000 });
@@ -112,7 +127,7 @@ try {
       throw new Error(alert || 'Production did not open the Vitrina stage. Check GitHub access and the deployed host revision.');
     }
     assert.equal(new URL(page.url()).hash, '');
-    assert.doesNotMatch(await wizard.locator('body').innerText(), new RegExp(session.token));
+    assert.doesNotMatch(await wizard.locator('body').innerText(), new RegExp(session.secret));
     if (adopted && baseURL) {
       await wizard.getByRole('button', { name: 'Check read access' }).click();
       const read = wizard.getByText('"readAccess": true', { exact: false });
@@ -127,12 +142,12 @@ try {
       await wizard.getByRole('button', { name: 'Review local setup' }).click();
       await wizard.getByRole('heading', { name: 'Review install' }).waitFor();
       await assert.rejects(stat(directory), { code: 'ENOENT' });
-      await wizard.getByRole('button', { name: 'Confirm install' }).click();
+      await wizard.getByRole('button', { name: 'Request install' }).click();
       const installed = wizard.getByRole('heading', { name: 'Vitrina production smoke fixture' });
       const error = wizard.getByRole('alert');
       await installed.or(error).waitFor({ timeout: hostBuild ? 25_000 : 100_000 }).catch(async () => {
         const content = await wizard.locator('body').innerText({ timeout: 1000 }).catch(() => '');
-        throw new Error(`Synthetic installation did not finish (local requests: ${operations.join(', ')}).\n${content.replaceAll(session.token, '[session token]')}`);
+        throw new Error(`Synthetic installation did not finish (${localPosts} local POSTs).\n${content.replaceAll(session.secret, '[launch secret]')}`);
       });
       if (await error.count()) throw new Error(await error.innerText());
       assert.equal((await stat(join(directory, '.env'))).mode & 0o777, 0o600);

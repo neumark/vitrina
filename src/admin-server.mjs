@@ -1,36 +1,28 @@
 // Instance-scoped loopback endpoint for the immediately.run host ([VIT-45](../tickets/VIT-45.md)).
-import { createServer } from 'node:http';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { resolve, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { createInterface } from 'node:readline/promises';
+import Ajv from 'ajv';
+import { companionDescriptor } from '../admin/src/companion-contract.mjs';
+import { CompanionRefusal, listenCompanion } from './companion-server.mjs';
 import { inspectInstance, scaffoldInstance, refreshInstance } from './instance.mjs';
-import { deploy, rollback } from './deploy.mjs';
+import { ChangedReleaseReview, deploy, rollback } from './deploy.mjs';
 import { readInstallation } from './node-tools.mjs';
 import { loadCatalog } from './catalog.mjs';
 import { readCommittedOKF } from './committed-okf.mjs';
 import { buildIndex } from './indexer.mjs';
 import pkg from '../package.json' with { type: 'json' };
 
-const mediator = 'https://immediately-run-devbridge.web.app';
-const route = '/vitrina/v1/admin';
-const maxBody = 32 * 1024;
 const expires = 5 * 60_000;
 const revisionPattern = /^[a-f0-9]{40}$/;
-
-async function jsonBody(request) {
-  const chunks = [];
-  let length = 0;
-  for await (const chunk of request) {
-    length += chunk.length;
-    if (length > maxBody) throw new Error('Request is too large');
-    chunks.push(chunk);
-  }
-  const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  if (!payload || payload.version !== 1 || typeof payload.operation !== 'string')
-    throw new Error('Unsupported Vitrina admin protocol');
-  return payload;
-}
+const ajv = new Ajv();
+const validators = new Map(companionDescriptor.methods.map(({ method, paramsSchema, resultSchema }) =>
+  [method, { params: ajv.compile(paramsSchema), result: ajv.compile(resultSchema) }]));
+const bundlePath = '/admin/';
+const repository = 'neumark/vitrina';
+const readMethods = new Set(['vitrina.status', 'vitrina.check-sources', 'vitrina.check-inventory', 'vitrina.index-status']);
 
 function installSettings(input) {
   const { name, appPath, libraryPath, accent, viewerTag, viewerSha256 } = input || {};
@@ -47,42 +39,47 @@ function installSettings(input) {
   };
 }
 
-export async function startAdminServer({ directory, mode, baseURL, packageArchive, readOnly = false } = {}) {
+export async function startAdminServer({
+  directory, mode, baseURL, packageArchive, revision, readOnly = false, confirmEffect = async () => false,
+} = {}) {
   if (!['install', 'admin'].includes(mode)) throw new Error('Invalid admin mode');
+  if (!revisionPattern.test(revision || '')) throw new Error('An exact Vitrina bundle commit is required');
   const root = resolve(directory), configPath = join(root, 'config.json'), dist = join(root, 'dist');
-  const token = randomBytes(32).toString('base64url');
-  const expected = Buffer.from(`Bearer ${token}`);
-  let proposal, busy = false, currentMode = mode;
-  const review = (operation, input, plan) => {
+  let proposal, currentMode = mode;
+  const review = (operation, input, { review: digest, target, ...plan }) => {
     const approval = randomBytes(24).toString('base64url');
-    proposal = { operation, input, plan, approval, until: Date.now() + expires };
+    proposal = { operation, input, plan, digest, target, approval, until: performance.now() + expires };
     return { approval, plan };
   };
-  const consume = (operation, approval) => {
-    if (proposal?.operation !== operation || proposal.approval !== approval || proposal.until < Date.now())
-      throw new Error('Approval is missing or expired; review the plan again');
+  const consume = async (operation, approval, signal) => {
+    if (proposal?.operation !== operation || proposal.approval !== approval || proposal.until < performance.now())
+      throw new CompanionRefusal('forbidden', 'Preview is missing or expired; review the plan again');
     const selected = proposal;
     proposal = undefined;
+    const confirmed = await confirmEffect({
+      operation, ...selected.plan, target: selected.target, digest: selected.digest,
+      ...(operation === 'install' ? { config: selected.input.config, packageVersion: pkg.version } : {}),
+    }, signal);
+    if (!confirmed || signal.aborted || selected.until < performance.now())
+      throw new CompanionRefusal('cancelled', 'Vitrina terminal approval was declined or expired');
     return selected;
   };
-  async function operation({ operation: action, input }) {
+  async function operation(action, input, signal) {
     if (action === 'status') return { version: 1, mode: currentMode, root,
       ...(currentMode === 'admin' ? await inspectInstance(root) : {}),
     };
-    if (readOnly && !['check-sources', 'check-inventory', 'index-status'].includes(action))
-      throw new Error('This session allows read-only inspection');
     if (currentMode === 'install') {
       if (action === 'plan-install') {
         const settings = installSettings(input);
         return review('install', settings, await scaffoldInstance(root, settings));
       }
       if (action === 'install') {
-        const selected = consume('install', input?.approval);
-        const result = await scaffoldInstance(root, selected.input, { apply: true, packageArchive });
+        const selected = await consume('install', input.approval, signal);
+        const result = await scaffoldInstance(selected.plan.root, selected.input, { apply: true, packageArchive });
         currentMode = 'admin';
         return result;
       }
-      throw new Error('This operation requires an installed instance');
+      throw new CompanionRefusal('forbidden', 'This operation requires an installed instance');
     }
     if (action === 'check-sources') {
       const { config, configURL, fetcher } = await readInstallation(configPath, undefined, baseURL);
@@ -91,68 +88,58 @@ export async function startAdminServer({ directory, mode, baseURL, packageArchiv
     }
     if (action === 'check-inventory') {
       const result = await buildIndex(configPath, join(dist, 'data'), { dryRun: true, committedOKF: true });
-      return { files: result.items, okfCommit: result.okfCommit, dirtyOKF: result.dirtyOKF };
+      return { files: result.items, okfCommit: result.okfCommit, okfTree: result.okfTree,
+        inventoryScannedAt: result.inventoryScannedAt, dirtyOKF: result.dirtyOKF };
     }
     if (action === 'refresh') {
       proposal = undefined;
       return refreshInstance(root);
     }
     if (action === 'index-status') {
-      const { okf } = JSON.parse(await readFile(join(dist, 'data/current.json'), 'utf8'));
+      const { okf } = await readFile(join(dist, 'data/current.json'), 'utf8').then(JSON.parse, error => {
+        if (error.code === 'ENOENT') return {};
+        throw error;
+      });
       if (!okf) return { indexed: false };
       const current = readCommittedOKF(root);
       return { indexed: true, ...okf, staleOKF: okf.okfTree !== current.okfTree, dirtyOKF: current.dirty };
     }
-    if (action === 'plan-deploy') return review('deploy', null, await deploy(configPath, dist, { activate: true }));
-    if (action === 'plan-stage') return review('stage', null, await deploy(configPath, dist));
+    if (action === 'plan-deploy') return review('deploy', null, await deploy(configPath, dist, { activate: true, includeTarget: true }));
+    if (action === 'plan-stage') return review('stage', null, await deploy(configPath, dist, { includeTarget: true }));
     if (action === 'stage') {
-      const selected = consume('stage', input?.approval);
-      return deploy(configPath, dist, { apply: true, expectedReview: selected.plan.review });
+      const selected = await consume('stage', input.approval, signal);
+      return deploy(configPath, dist, { apply: true, expectedReview: selected.digest });
     }
     if (action === 'deploy') {
-      const selected = consume('deploy', input?.approval);
-      return deploy(configPath, dist, { apply: true, activate: true, expectedReview: selected.plan.review });
+      const selected = await consume('deploy', input.approval, signal);
+      return deploy(configPath, dist, { apply: true, activate: true, expectedReview: selected.digest });
     }
-    if (action === 'plan-rollback') return review('rollback', input?.appId, await rollback(configPath, input?.appId));
+    if (action === 'plan-rollback') return review('rollback', input.appId, await rollback(configPath, input.appId, { includeTarget: true }));
     if (action === 'rollback') {
-      const selected = consume('rollback', input?.approval);
-      return rollback(configPath, selected.input, { apply: true, expectedReview: selected.plan.review });
+      const selected = await consume('rollback', input.approval, signal);
+      return rollback(configPath, selected.input, { apply: true, expectedReview: selected.digest });
     }
-    throw new Error('Unknown Vitrina admin operation');
+    throw new CompanionRefusal('forbidden', 'This operation is unavailable for an installed instance');
   }
 
-  const server = createServer({ headersTimeout: 5000, requestTimeout: 10_000 }, async (request, response) => {
-    const send = (status, data) => response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(data));
-    if (request.headers.host !== new URL(endpoint).host || request.headers.origin !== mediator)
-      return send(403, { error: 'Unexpected Host or Origin' });
-    response.setHeader('Access-Control-Allow-Origin', mediator);
-    response.setHeader('Cache-Control', 'no-store');
-    if (request.url !== route) return send(404, { error: 'Unknown Vitrina admin route' });
-    if (request.method === 'OPTIONS') {
-      return response.writeHead(204, {
-        'Access-Control-Allow-Methods': 'POST',
-        'Access-Control-Allow-Headers': 'authorization, content-type',
-        'Access-Control-Allow-Private-Network': 'true',
-      }).end();
-    }
-    const actual = Buffer.from(request.headers.authorization || '');
-    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return send(401, { error: 'Invalid Vitrina session' });
-    if (request.method !== 'POST' || request.headers['content-type']?.split(';')[0] !== 'application/json')
-      return send(405, { error: 'Vitrina admin requires POST JSON' });
-    if (busy) return send(409, { error: 'An admin operation is already running' });
-    if (Number(request.headers['content-length']) > maxBody) return send(413, { error: 'Request is too large' });
-    busy = true;
-    try { send(200, await operation(await jsonBody(request))); }
-    catch (error) { send(400, { error: error.message }); }
-    finally { busy = false; }
+  const methods = companionDescriptor.methods.filter(({ method }) => !readOnly || readMethods.has(method));
+  return listenCompanion({
+    stage: { provider: 'github', repository, commit: revision, bundlePath },
+    descriptor: { schemaVersion: 1, methods },
+    validateParams: (method, params) => validators.get(method).params(params),
+    async invoke(method, params, signal) {
+      try {
+        const data = await operation(method.slice('vitrina.'.length), params, signal);
+        if (!validators.get(method).result(data)) throw new Error('Vitrina returned an invalid result');
+        return data;
+      } catch (error) {
+        if (error instanceof ChangedReleaseReview)
+          throw new CompanionRefusal('conflict', 'The release plan changed; review it again');
+        throw error;
+      }
+    },
+    onClose: () => { proposal = undefined; },
   });
-  let endpoint;
-  await new Promise((ok, no) => {
-    server.once('error', no);
-    server.listen(0, '127.0.0.1', ok);
-  });
-  endpoint = `http://127.0.0.1:${server.address().port}`;
-  return { endpoint, token, close: () => new Promise(ok => server.close(ok)) };
 }
 
 export async function resolveAdminRevision(version, fetcher = fetch) {
@@ -165,13 +152,35 @@ export async function resolveAdminRevision(version, fetcher = fetch) {
   return release.gitHead;
 }
 
+export function adminLaunchURL({ stage, origin, launchId, secret }) {
+  const locator = new URLSearchParams({ 'ir-companion': JSON.stringify({ version: 1, origin, launchId, secret }) });
+  return `https://immediately.run/present/github/${stage.repository}/${stage.commit}/bundle${stage.bundlePath}#${locator}`;
+}
+
+async function confirmInTerminal(effect, signal) {
+  if (!process.stdin.isTTY || !process.stdout.isTTY || signal.aborted) return false;
+  const prompt = createInterface({ input: process.stdin, output: process.stdout });
+  const details = JSON.stringify(effect, null, 2).replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,
+    char => '\\u' + char.charCodeAt(0).toString(16));
+  try {
+    console.log(`\nVitrina effect awaiting approval:\n${details}`);
+    const answer = await prompt.question(`Type ${effect.operation} to approve, or press Enter to decline: `, {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
+    });
+    return answer === effect.operation;
+  } catch {
+    return false;
+  } finally {
+    prompt.close();
+  }
+}
+
 export async function launchAdmin(options) {
   const revision = options.revision || await resolveAdminRevision(pkg.version);
   if (!revisionPattern.test(revision)) throw new Error('Use an exact Git commit for --bundle-ref');
-  const session = await startAdminServer(options);
-  const url = `https://immediately.run/present/github/neumark/vitrina/${revision}/bundle/admin/` +
-    '#' + new URLSearchParams({ 'ir-endpoint': session.endpoint, 'ir-token': session.token });
-  console.log(`Open the Vitrina admin wizard:\n${url}\nKeep this process running. Press Ctrl-C to disconnect.`);
+  const session = await startAdminServer({ ...options, revision, confirmEffect: confirmInTerminal });
+  const url = adminLaunchURL(session);
+  console.log(`Open the Vitrina admin wizard (keep this launch link private):\n${url}\nKeep this process running. Press Ctrl-C to disconnect.`);
   const command = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'rundll32' : 'xdg-open';
   const args = process.platform === 'win32' ? ['url.dll,FileProtocolHandler', url] : [url];
   const opener = spawn(command, args, { stdio: 'ignore' });

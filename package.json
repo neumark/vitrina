@@ -34,6 +34,7 @@
     "./okf-publisher": "./src/okf-publisher.mjs"
   },
   "files": [
+    "admin/src/companion-contract.mjs",
     "bin/",
     "src/",
     "web/",
@@ -47,7 +48,7 @@
     "test": "node --test test/*.test.mjs",
     "build": "node scripts/build.mjs",
     "vitrina": "node bin/vitrina.mjs",
-    "check": "npm run typecheck && node scripts/check-project.mjs",
+    "check": "npm run typecheck && node scripts/check-project.mjs && node scripts/generate-companion-contract.mjs --check",
     "typecheck": "tsc --noEmit",
     "test:browser": "npm run build && node scripts/browser-check.mjs && node scripts/release-browser-check.mjs && node scripts/admin-browser-check.mjs"
   },
@@ -57,6 +58,8 @@
     "ajv-formats": "3.0.1",
     "dotenv": "16.3.1",
     "esbuild": "0.28.2",
+    "jose": "6.3.1",
+    "jsonc-parser": "3.3.1",
     "linkedom": "0.18.15",
     "marked": "13.0.3",
     "react": "19.3.1",
@@ -65,8 +68,10 @@
     "yauzl": "3.4.0"
   },
   "devDependencies": {
+    "@immediately-run/sdk": "0.99.1",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "json-schema-to-typescript": "15.0.4",
     "playwright": "1.56.1",
     "typescript": "7.0.2"
   },

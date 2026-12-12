@@ -221,6 +221,8 @@ export function deployTransport(storage) {
   };
 }
 
+export class ChangedReleaseReview extends Error {}
+
 export async function deploy(configPath, distPath, options = {}) {
   if (options.apply && options.requireReview && !options.expectedReview)
     throw new Error('Review the deployment plan and supply its --review digest before applying');
@@ -244,8 +246,8 @@ export async function deploy(configPath, distPath, options = {}) {
     assets: changes.map(item => [item.remote, item.digest]),
     notes: okf?.changes.map(change => [change.path, change.digest, change.before === null ? null : sha(change.before)]),
   }));
-  if (options.expectedReview && options.expectedReview !== review) throw new Error('Deployment plan changed; review it again');
-  if (!options.apply) return { dryRun: true, appId: plan.appId, dataId: plan.dataId, review, paths: changes.filter(item => !item.present).map(item => item.remote), ...(options.activate ? { entryPoint: plan.entryPoint, okfPaths: okf.changes.filter(item => item.changed).map(item => item.path) } : {}), activated: false };
+  if (options.expectedReview && options.expectedReview !== review) throw new ChangedReleaseReview('Deployment plan changed; review it again');
+  if (!options.apply) return { dryRun: true, appId: plan.appId, dataId: plan.dataId, review, paths: changes.filter(item => !item.present).map(item => item.remote), ...(options.activate ? { entryPoint: plan.entryPoint, okfPaths: okf.changes.filter(item => item.changed).map(item => item.path) } : {}), ...(options.includeTarget ? { target: plan.storage } : {}), activated: false };
   const staged = [];
   for (const item of changes) {
     if (sha(item.file ? await readFile(item.file) : item.bytes) !== item.digest) throw new Error('Local release asset changed: ' + item.name);
@@ -290,8 +292,9 @@ export async function rollback(configPath, appId, options = {}) {
   const base = config.site.basePath;
   if (!base) throw new Error('Rollback requires host-neutral site.basePath');
   const prefix = base.replace(/\/$/, ''), entryPoint = `${prefix}/index.html`;
-  const remote = options.remote || deployTransport(config.operator.storage.type === 'local'
-    ? { ...config.operator.storage, root: resolve(root, config.operator.storage.root) } : config.operator.storage);
+  const target = config.operator.storage.type === 'local'
+    ? { ...config.operator.storage, root: resolve(root, config.operator.storage.root) } : config.operator.storage;
+  const remote = options.remote || deployTransport(target);
   const appBase = `${prefix}/releases/${appId}`;
   const readRequired = async path => {
     const bytes = await remote.read(path);
@@ -331,10 +334,10 @@ export async function rollback(configPath, appId, options = {}) {
   for (const name of appAssets) appHash.update(name + '\0' + sha(await readRequired(appBase + '/' + name)) + '\n');
   if (appHash.digest('hex').slice(0, 24) !== appId) throw new Error('Retained app assets do not match release ID');
   const desired = bootstrapFor(appId), previous = await remote.read(entryPoint);
-  const review = sha(JSON.stringify({ entryPoint, appId, storage: config.operator.storage, previous: previous ? sha(previous) : null }));
-  if (options.expectedReview && options.expectedReview !== review) throw new Error('Rollback plan changed; review it again');
+  const review = sha(JSON.stringify({ entryPoint, appId, storage: target, previous: previous ? sha(previous) : null }));
+  if (options.expectedReview && options.expectedReview !== review) throw new ChangedReleaseReview('Rollback plan changed; review it again');
   const same = (a, b) => a === null || b === null ? a === b : Buffer.from(a).equals(Buffer.from(b));
-  if (!options.apply) return { dryRun: true, appId, dataId: match[1], entryPoint, review, checkedAssets: appAssets.length + 4 + Number(Boolean(pointer.fullTextUrl)), activated: false };
+  if (!options.apply) return { dryRun: true, appId, dataId: match[1], entryPoint, review, checkedAssets: appAssets.length + 4 + Number(Boolean(pointer.fullTextUrl)), ...(options.includeTarget ? { target } : {}), activated: false };
   if (same(previous, desired)) return { appId, dataId: match[1], entryPoint, alreadyActive: true, activated: true };
   if (!same(await remote.read(entryPoint), previous)) throw new Error('Live entry point changed concurrently');
   try {
