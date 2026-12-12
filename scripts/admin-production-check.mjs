@@ -97,7 +97,8 @@ try {
   const url = new URL(adminLaunchURL(session));
   if (foreignMount) url.pathname = url.pathname.replace(/\/bundle\/admin\/$/, '/');
   await page.goto(url.href, { waitUntil: 'domcontentloaded' });
-  const wizard = page.frameLocator('iframe[src^="https://sandbox"]');
+  const wizard = page.frameLocator('iframe[title="Verified local companion stage"]')
+    .frameLocator('iframe[title="Local companion app"]');
   const inspect = page.getByRole('button', { name: 'Inspect local companion', exact: true });
   const allow = page.getByRole('button', { name: 'Allow these methods', exact: true });
   try {

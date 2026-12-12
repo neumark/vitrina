@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "version": "0.1.0",
-  "main": "src/entry.tsx",
+  "main": "src/entry.ts",
   "immediately.run": {
     "render": "app",
     "requests": {
@@ -25,10 +25,5 @@
         ]
       }
     }
-  },
-  "dependencies": {
-    "@immediately-run/sdk": "0.99.1",
-    "react": "19.3.1",
-    "react-dom": "19.3.1"
   }
 }

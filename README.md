@@ -4,10 +4,10 @@ A configurable media library for Hetzner Storage Box. Contributors upload with S
 
 ## Quickstart: install on Hetzner Storage Box
 
-**Release status:** The public wizard requires an [application-neutral immediately.run connection](specs/installation-and-viewer.md#local-companion-boundary), an installer release and a published viewer archive. The earlier [production pilot](docs/setup.md#production-pilot) used a Vitrina-specific host change and is not the public installation path. The current npm package (`0.1.4`) does not have `install`.
+The wizard uses [immediately.run’s local companion connection](specs/installation-and-viewer.md#local-companion-boundary). Use the published installer and the checksum from its viewer release.
 
 1. **Prepare the Storage Box.** Enable HTTPS access to the library and configure SSH/rsync write access to the same directory ([Hetzner access guide](https://docs.hetzner.com/storage/storage-box/access/access-overview/)). Have the HTTPS URL and an SSH alias ready. On your computer, use Node.js 22+, npm, Git, rsync, and Chrome.
-2. **Create a local instance.** Once the installer is released, run the following from the parent of a new or empty project directory. Keep the terminal running, confirm the companion connection for the displayed wizard in immediately.run, and allow Chrome's local network permission.
+2. **Create a local instance.** Run the following from the parent of a new or empty project directory. Keep the terminal running. In immediately.run, choose **Inspect local companion**, allow Chrome's local network permission, then choose **Allow these methods**.
 
    ```sh
    npx @neumark/vitrina install --directory ./my-library \
@@ -45,14 +45,14 @@ Open `http://localhost:8000/`. The demo includes a generated one-second audio to
 The upstream package exposes a `vitrina` executable. An instance can install the published, pinned package (or a reviewed Git ref for development), then run its local binary without copying Vitrina's `src/`, `web/` or `schemas/`:
 
 ```sh
-npm install --save-exact @neumark/vitrina@0.1.4
+npm install --save-exact @neumark/vitrina@0.2.0
 npx --no-install vitrina check --config config.json
 npx --no-install vitrina build --config config.json --out dist
 ```
 
 `build` resolves application assets from the installed package and the config/output paths from the instance directory. The CLI also provides read-only `doctor`, `snapshot` and local `bake`. `index` prepares a local catalog release; `deploy` is a dry-run by default, stages immutable app/data with `--apply`, and switches the live entry only with the additional `--activate` flag. Pin an exact published version or reviewed Git commit; an uncommitted local checkout is not an installable release.
 
-This checkout includes `vitrina install-skills` and the headless installer. The published 0.1.4 CLI does not include them. See the [1.0 installation and viewer design](specs/installation-and-viewer.md) and [setup runbook](docs/setup.md#headless-installer). The broader converter, transcription and search workflows in the [agent skills spec](specs/agent-skills.md) remain tracked by VIT-32–VIT-39.
+Version `0.2.0` includes `vitrina install-skills` and the headless installer. See the [1.0 installation and viewer design](specs/installation-and-viewer.md) and [setup runbook](docs/setup.md#headless-installer). The broader converter, transcription and search workflows in the [agent skills spec](specs/agent-skills.md) remain tracked by VIT-32–VIT-39.
 
 Future npm releases use [GitHub OIDC trusted publishing](docs/publishing.md). The workflow requires matching npm package-side trust settings and an approved GitHub Release; committing it does not publish a version.
 

@@ -96,7 +96,7 @@ export class CompanionRefusal extends Error {
   }
 }
 
-export async function listenCompanion({ stage, descriptor, validateParams, invoke, onClose }) {
+export async function listenCompanion({ stage, descriptor, validateParams, invoke, onClose, mediator = mediatorOrigin }) {
   const launchId = companionId(), secret = randomBytes(32).toString('base64url'), offerId = companionId();
   const wire = await makeCompanionWire(launchId, secret);
   const offered = new Set(descriptor.methods.map(method => method.method));
@@ -181,11 +181,11 @@ export async function listenCompanion({ stage, descriptor, validateParams, invok
   let host;
   const server = createServer({ headersTimeout: 5000, requestTimeout: 10_000 }, async (request, response) => {
     const reject = status => response.writeHead(status).end();
-    if (request.headers.host !== host || request.headers.origin !== mediatorOrigin ||
+    if (request.headers.host !== host || request.headers.origin !== mediator ||
         request.headers.authorization !== undefined || request.headers.cookie !== undefined)
       return reject(403);
     if (request.url !== companionRoute) return reject(404);
-    response.setHeader('Access-Control-Allow-Origin', mediatorOrigin);
+    response.setHeader('Access-Control-Allow-Origin', mediator);
     response.setHeader('Cache-Control', 'no-store');
     if (request.method === 'OPTIONS') {
       if (request.headers['access-control-request-method'] !== 'POST' ||

@@ -2,9 +2,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
@@ -14,7 +13,6 @@ import { connectFixture } from './admin-companion-fixture.mjs';
 const root = await mkdtemp(join(tmpdir(), 'vitrina-wizard-test-'));
 const instance = join(root, 'instance');
 const adopted = process.argv[2] === '--adopt-only' ? process.argv[3] : undefined;
-const require = createRequire(import.meta.url);
 const realFetch = globalThis.fetch;
 let browser, node, host;
 const revision = 'a'.repeat(40);
@@ -43,9 +41,6 @@ try {
   let companion = await connectFixture(node);
   const { outputFiles } = await build({
     stdin: { contents: `
-      import React from 'react';
-      import { createRoot } from 'react-dom/client';
-      import App from './admin/src/App';
       globalThis.__immediatelyRun__ = { transport: {
         sendMessage() {},
         onMessage() { return { dispose() {} }; },
@@ -57,11 +52,10 @@ try {
           return response.json();
         },
       }};
-      createRoot(document.getElementById('root')).render(<App />);
-    `, loader: 'tsx', resolveDir: process.cwd() },
+      void import('./admin/src/entry.ts');
+    `, loader: 'ts', resolveDir: process.cwd() },
     bundle: true, minify: true, write: false,
     define: { 'process.env.NODE_ENV': '"production"' },
-    alias: { react: dirname(require.resolve('react/package.json')) },
   });
   host = createServer(async (req, res) => {
     if (req.url === '/app.js') return res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(outputFiles[0].contents);

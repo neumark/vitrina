@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "private": false,
   "type": "module",
-  "main": "admin/src/entry.tsx",
+  "main": "admin/src/entry.ts",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -68,7 +68,6 @@
     "yauzl": "3.4.0"
   },
   "devDependencies": {
-    "@immediately-run/sdk": "0.99.1",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "json-schema-to-typescript": "15.0.4",

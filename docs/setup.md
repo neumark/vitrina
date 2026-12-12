@@ -26,9 +26,15 @@ Reopen admin without `--read-only` after reviewing the target. Start with a new 
 
 ## Production pilot
 
-The public `npx` install is waiting for an [application-neutral companion connection](../specs/installation-and-viewer.md#local-companion-boundary), a compatible npm release and a published viewer archive. The [earlier production pilot](../specs/installation-and-viewer-review.md#production-pilot) used a Vitrina-specific grant. The current CLI uses the general encrypted protocol from [platform PR #817](https://github.com/immediately-run/immediately-run-site-main/pull/817) and needs a host that supports it.
+The [earlier production pilot](../specs/installation-and-viewer-review.md#production-pilot) used a Vitrina-specific grant. The quickstart uses the [application-neutral companion connection](../specs/installation-and-viewer.md#local-companion-boundary) and the checksum-pinned viewer release.
 
 Keep the terminal open and the printed connection link private. A browser request for install, staging, activation or rollback only starts a confirmation in that terminal. Check the project or storage target and the plan there before accepting it.
+
+## Test against the immediately.run local stack
+
+Use the running stack at `https://local.immediately.run/`. From the `immediately-run-site-main` checkout, run `npm run prepare:companion-local` to serve the current mediator and runner from the local sandbox's `dist-dev`. From Vitrina, run `npm ci` and then `node scripts/admin-local-check.mjs`. The smoke test uses system Chrome and the actual local host, sandbox, mediator and CLI. It serves the pinned Git object responses from Vitrina's current local commit, so the source does not have to be pushed. Add `--create` to confirm and create a disposable Git instance through a real CLI terminal (requires Python 3).
+
+For a Vitrina bundle commit already readable on GitHub, use `node bin/vitrina.mjs install --origin https://local.immediately.run --bundle-ref COMMIT --directory NEW_DIR`. Use a reviewed local tarball with `--package ARCHIVE` if the version being tested is not yet on npm.
 
 ## Headless installer
 
