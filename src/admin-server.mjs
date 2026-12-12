@@ -160,7 +160,7 @@ export function adminLaunchURL({ stage, origin, launchId, secret }) {
 async function confirmInTerminal(effect, signal) {
   if (!process.stdin.isTTY || !process.stdout.isTTY || signal.aborted) return false;
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
-  const details = JSON.stringify(effect, null, 2).replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,
+  const details = JSON.stringify(effect, null, 2).replace(/[\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g,
     char => '\\u' + char.charCodeAt(0).toString(16));
   try {
     console.log(`\nVitrina effect awaiting approval:\n${details}`);
