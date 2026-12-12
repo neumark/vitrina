@@ -8,6 +8,7 @@ import { buildSuggestions, validateSuggestions, suggest } from '../src/suggestio
 import { buildFolders, folderHref, breadcrumbs } from '../src/browse.mjs';
 import { PAGE_SIZE, filterItems, itemHref, route, text, title } from '../src/ui-model.ts';
 import type { Catalog, Config, Item, SuggestionIndex, FullTextHit } from '../src/ui-model.ts';
+import { ViewerBoundary, viewerFor } from './file-viewers.tsx';
 
 const configURL = new URL(new URLSearchParams(location.search).get('config') || 'config.json', location.href).href;
 type Folder = { path: string; name: string; count: number; direct: Item[]; children: Set<string> };
@@ -121,18 +122,15 @@ function ItemView({ item, config, onStatus, seekSeconds }: { item: Item | undefi
   const url = fileURL(item.path, config.libraryUrl);
   const extension = item.path.split('.').pop()?.toLowerCase() || '';
   const metadata = Object.entries(item.metadata);
-  const seek = (element: HTMLMediaElement) => {
-    if (Number.isFinite(seekSeconds) && seekSeconds! >= 0) element.currentTime = Math.min(seekSeconds!, Number.isFinite(element.duration) ? element.duration : seekSeconds!);
-  };
+  const Viewer = viewerFor(item.path);
+  const onError = () => setMediaError(true);
   return <>
     <a className="back" href="#/">All files</a>
     <BreadcrumbNav path={item.path} isFile />
     <header className="page-heading"><p className="eyebrow">{extension.toUpperCase()}</p><h1>{title(item, config)}</h1><p className="path">{item.path}</p></header>
-    <div className="media">
-      {['mp4', 'webm', 'mov'].includes(extension) && <video controls preload="metadata" src={url} onLoadedMetadata={event => seek(event.currentTarget)} onError={() => setMediaError(true)}>Your browser cannot play this video.</video>}
-      {['mp3', 'm4a', 'ogg', 'wav'].includes(extension) && <audio controls preload="metadata" src={url} onLoadedMetadata={event => seek(event.currentTarget)} onError={() => setMediaError(true)} />}
-      {['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'].includes(extension) && <img className="media-image" src={url} alt={title(item, config)} onError={() => setMediaError(true)} />}
-    </div>
+    {Viewer && <div className="media"><ViewerBoundary onError={onError}>
+      <Viewer url={url} title={title(item, config)} onError={onError} seekSeconds={seekSeconds} />
+    </ViewerBoundary></div>}
     <p id="media-error" hidden={!mediaError} role="status">This file is unavailable or your browser cannot play it. Try opening or downloading it.</p>
     <div className="actions"><a className="button" href={url} target="_blank" rel="noopener">Open file</a><a href={url} download>Download</a><button type="button" id="copy-link" onClick={async () => {
       try { await navigator.clipboard.writeText(location.href); setCopied(true); }

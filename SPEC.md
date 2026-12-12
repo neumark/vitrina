@@ -7,13 +7,13 @@ x-vitrina-status: accepted
 
 # Vitrina
 
-Revision 5 — 2026-12-09. Specification and adversarial review only. The owner accepted all four defaults on 2026-12-09; proceed with Dibber tickets, then implementation. Do not migrate BJJ or deploy at this stage.
+Revision 6 — 2026-12-12. The 1.0 [installation and viewer design](specs/installation-and-viewer.md) defines the agreed installer, viewer distribution, edition grouping and SQLite catalog. Its [adversarial review](specs/installation-and-viewer-review.md) records verification gates. The 2026-12-09 defaults still apply.
 
 ## Product
 
 Vitrina is an open source, configurable video and rich media sharing app for Hetzner Storage Box. Reuse suitable code from `../bjj`, generalizing its sources, metadata and presentation. No S3 service, upload UI, runtime LLM, transcoding, comments or app-managed accounts are required.
 
-Contributors upload via SFTP or WebDAV. A coding agent assists setup and chooses discoverable names and directory organization. Installation must require configuration, not application source edits. Support native video/audio, images and PDF open/download, searchable descriptions, configurable filters, shareable URLs, accessible responsive UI and bounded rendering for large catalogs. Files without metadata remain browsable. Dates are optional; no default filter hides undated or future files.
+Contributors upload via SFTP or WebDAV. Administrators launch the setup wizard with `npx @neumark/vitrina install`; coding agents may assist with discoverable names and directory organization. Installation requires configuration, not application source edits. Built-in React viewers resolve through a MIME-type registry. Support native video/audio, images and PDF open/download, searchable descriptions, configurable filters, shareable URLs, accessible responsive UI and bounded rendering for large catalogs. Files without metadata remain browsable. Dates are optional; no default filter hides undated or future files.
 
 ## Two source interfaces
 
@@ -97,7 +97,7 @@ OKF v0.3 uses optional directory `index.md` files with grouped links and brief d
 
 Vitrina's convention: coding agents choose meaningful, shallow topic/collection directories and descriptive filenames. They maintain indexes and references when adding or moving content. This replaces the earlier proposal for opaque generated per-media knowledge filenames. A separate generated OKF export is not required.
 
-The OKF adapter supports direct media links and links to concept Markdown. A concept's local `resource` identifies its media; its metadata can enrich the record and its body can serve as a description through the Markdown adapter when selected. A concept without a supported in-library resource remains navigational knowledge, not a playable file. External links are not crawled as library inventory. Child directory links explicitly lead to child `index.md`; no implicit whole-tree discovery. Keep index/concept loop detection and request budgets. The absence of an explicitly referenced child index is an incomplete source, not a silently empty directory.
+The OKF adapter supports direct media links and links to concept Markdown. A concept's local `resource` identifies its default file; its metadata can enrich the record and its body can serve as a description through the Markdown adapter when selected. The Vitrina-specific `x-vitrina` extension declares a stable object ID and additional editions; see the [grouping contract](specs/installation-and-viewer.md#objects-and-editions). A concept without a supported in-library resource or edition remains navigational knowledge. External links are not crawled as library inventory. Child directory links explicitly lead to child `index.md`; no implicit whole-tree discovery. Keep index/concept loop detection and request budgets. The absence of an explicitly referenced child index is an incomplete source, not a silently empty directory.
 
 Vitrina's JSON manifests remain useful as compact snapshots, and Sheets remain an editing interface. OKF indexes provide human/agent navigation; they are not required for Apache, Sheet or JSON adapters. The same file must deduplicate by canonical media path whether discovered through an asset link, concept resource, Sheet or Apache. Proposed precedence within an OKF source: concept metadata over index link text/summary, with conflicts between distinct concepts reported.
 
@@ -106,6 +106,8 @@ Vitrina's JSON manifests remain useful as compact snapshots, and Sheets remain a
 Each source config selects live loading or a preprocessed source snapshot. Source snapshots retain normalized source records, scope, provenance and retrieval timestamp. They are distinct from a fully baked catalog. Mixing live Apache discovery with a baked Sheet snapshot must work; composition rules remain unchanged. Version mismatches fail explicitly.
 
 A full bake resolves the composition and descriptions, localizes required description assets and emits one canonical catalog. Media stays in place. The browser then makes no source discovery requests. Dynamic and baked results must agree on identical inputs, apart from timestamps, transport status and localized asset paths. No relay is needed or included.
+
+The 1.0 wizard deploys a release-bound SQLite index as the primary viewer read model for search, navigation and details. It records the exact Git commit of the OKF inputs and the separate storage inventory scan time. When the index cannot load, use the configured Apache listing in a visibly degraded file-level mode, where available. Existing live and JSON-catalog releases remain readable; a successful empty SQLite query does not trigger discovery.
 
 BJJ evidence: `1899f81^:src/google_docs.ts` directly fetches published Doc HTML. `src/google_sheets.ts` retains the gviz hidden-iframe callback loader; reuse it with allowed Google endpoints, timeouts and cleanup. Build-time `parseGvizResponse` parses data without script execution. `src/golden_page.ts` provides fixture parity patterns. Google Sheets must be public and Docs published; private Storage Box access does not make Google sources private. Direct source transport is a settled decision, subject to routine setup checks.
 
@@ -147,7 +149,7 @@ Prefer same-origin app and media. Keep the app in `/vitrina/index.html` when Apa
 
 ## Setup and reuse
 
-Ship an agent-neutral README, AGENTS.md, setup runbook, schemas, template config, Sheet/Docs examples, sanitized fixtures and diagnostics. Setup: inspect existing files; propose discoverable organization; select composition and schema; create config and ignored credentials; verify sources; preview; deploy when authorized; verify playback and source behavior. Commands must be repeatable and usable noninteractively, with secret-free diagnostics. Report directory request cost and snapshot freshness.
+Ship an agent-neutral README, AGENTS.md, setup runbook, schemas, template config, Sheet/Docs examples, sanitized fixtures and diagnostics. The wizard lives in this GitHub repository as a separate immediately.run bundle and uses an authenticated local Node service. It scaffolds a versioned instance repository and installs skills. Deployment downloads a pinned, verified viewer archive from GitHub Releases and serves its assets on Storage Box alongside instance data. Commands must be repeatable and usable noninteractively, with secret-free diagnostics. Report directory request cost and snapshot freshness.
 
 Reuse BJJ React views, routing, parsing fixtures, image localization and canonical-data separation. Replace its hard-coded IDs, BJJ-specific model, date-first assumptions, fixed field vocabulary and first-word filename parsing. Copy no private recordings, account config or generated source content into the open source project. Select a license and preserve required attribution.
 
@@ -166,6 +168,7 @@ Reuse BJJ React views, routing, parsing fixtures, image localization and canonic
 - `.env` is ignored, parsed without shell evaluation, never echoed, and absent from artifacts; configured command-line access works.
 - Deployment preserves media and the previous release on failure; Apache listing remains accessible when required.
 - Large/deep fixtures verify bounded crawl and UI rendering; real Storage Box/public Google checks validate configured installations.
+- The [1.0 design acceptance checks](specs/installation-and-viewer.md#acceptance) cover hosted installer communication, viewer archives, grouping, SQLite provenance and the Apache fallback.
 
 ## Accepted decisions
 

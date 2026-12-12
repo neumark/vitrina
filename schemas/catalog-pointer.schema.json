@@ -22,6 +22,16 @@
       "type": "string",
       "minLength": 1
     },
+    "okf": {
+      "type": "object",
+      "required": ["okfCommit", "okfTree", "inventoryScannedAt"],
+      "additionalProperties": false,
+      "properties": {
+        "okfCommit": {"type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"},
+        "okfTree": {"type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"},
+        "inventoryScannedAt": {"type": "string", "format": "date-time"}
+      }
+    },
     "$schema": {
       "type": "string"
     }

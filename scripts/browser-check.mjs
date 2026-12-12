@@ -7,6 +7,10 @@ import assert from "node:assert/strict";
 import { buildFulltext } from '../src/fulltext.mjs';
 import { buildSuggestions } from '../src/suggestions.mjs';
 const root = resolve("dist");
+const demoAudio = await readFile(join(root, 'welcome.wav'));
+const audio = Buffer.concat([demoAudio, demoAudio.subarray(44)]);
+audio.writeUInt32LE(audio.length - 8, 4);
+audio.writeUInt32LE(audio.length - 44, 40);
 const fulltextConfig = JSON.parse(await readFile('examples/demo/config.json', 'utf8'));
 delete fulltextConfig.site.url;
 fulltextConfig.site.basePath = '/';
@@ -60,7 +64,17 @@ const server = createServer(async (req, res) => {
         ".wasm": "application/wasm",
       }[extname(path)] || "application/octet-stream";
     res.setHeader("content-type", mime);
-    if (pathname === "/descriptions.json") {
+    if (pathname === '/welcome.wav') {
+      res.setHeader('Accept-Ranges', 'bytes');
+      const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
+      if (range) {
+        const start = Number(range[1]), end = Math.min(range[2] ? Number(range[2]) : audio.length - 1, audio.length - 1);
+        if (start > end) return res.writeHead(416, { 'Content-Range': `bytes */${audio.length}` }).end();
+        return res.writeHead(206, { 'Content-Range': `bytes ${start}-${end}/${audio.length}`, 'Content-Length': end - start + 1 }).end(audio.subarray(start, end + 1));
+      }
+      res.setHeader('Content-Length', audio.length);
+      res.end(audio);
+    } else if (pathname === "/descriptions.json") {
       const descriptions = JSON.parse(await readFile(path, 'utf8'));
       descriptions.descriptions[0].content += '\n\n<script>window.__vitrinaAttack = true</script><img src="x" onerror="window.__vitrinaAttack = true"><a href="javascript:alert(1)">Unsafe link</a>';
       res.end(JSON.stringify(descriptions));
@@ -134,6 +148,9 @@ try {
     .getByRole("link", { name: "A small beginning", exact: true })
     .click();
   await page.locator("audio").waitFor();
+  assert.equal(await page.locator('audio').evaluate(audio => audio.paused && audio.controls), true);
+  assert.equal(await page.getByRole('link', { name: 'Open file' }).getAttribute('href'), origin + '/welcome.wav');
+  assert.notEqual(await page.getByRole('link', { name: 'Download' }).getAttribute('download'), null);
   assert.match(
     await page.locator(".description").innerText(),
     /Welcome to Vitrina/,
@@ -216,6 +233,10 @@ try {
   await searchPage.getByRole('link', { name: /Jump to 0:01/ }).click();
   await searchPage.waitForURL(/&t=1/);
   await searchPage.locator('audio').waitFor();
+  await searchPage.waitForFunction(() => {
+    const audio = document.querySelector('audio');
+    return audio?.readyState >= 1 && audio.paused && Math.abs(audio.currentTime - Math.min(1, audio.duration)) < 0.1;
+  });
   await searchPage.getByRole('link', { name: 'All files' }).click();
   await searchPage.getByRole('searchbox').fill('onerror');
   await searchPage.getByRole('button', { name: 'Search', exact: true }).click();

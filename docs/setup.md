@@ -12,6 +12,8 @@
 
 The CLI prepares local releases and performs read-only diagnostics. It does not configure Hetzner accounts or automatically publish to remote storage. Use the operator's existing SFTP/WebDAV tooling; never shell-source `.env` to feed it. A wrapper consuming `.env` must use data-only parsing like `src/node-tools.mjs` and avoid logging credentials.
 
+For a Git-owned `library/`, use `vitrina index --committed-okf` to index the committed Markdown rather than the worktree. The receipt and SQLite index identify that commit, its OKF tree and the time of the storage scan. Commit reviewed OKF edits before running it. Activation rejects a release if the committed OKF tree has advanced since indexing; unrelated commits do not block it.
+
 ## Troubleshooting
 
 - **HTTP 401/403:** check subaccount access and credentials with the operator; do not retry indefinitely.

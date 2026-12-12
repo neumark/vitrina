@@ -7,6 +7,9 @@ import { tmpdir } from 'node:os';
 import { buildIndex, parseRsyncListing } from '../src/indexer.mjs';
 import { validateSuggestions } from '../src/suggestions.mjs';
 import { searchFulltext } from '../src/fulltext.mjs';
+import { buildInstallation } from '../src/build.mjs';
+import { deploy, deployTransport } from '../src/deploy.mjs';
+import { DatabaseSync } from 'node:sqlite';
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'vitrina-index-'));
@@ -81,4 +84,52 @@ test('a Git instance rejects untracked OKF that deploy would not publish', async
   await assert.rejects(buildIndex(join(root, 'config.json'), join(root, 'dist/data'), { dryRun: true }), /untracked OKF/);
   execFileSync('git', ['add', 'library/family/new.md'], { cwd: root });
   assert.equal((await buildIndex(join(root, 'config.json'), join(root, 'dist/data'), { dryRun: true })).items, 2);
+});
+
+test('a committed index records and publishes the same OKF tree despite staged and unrelated edits', async () => {
+  const { root, config } = await fixture();
+  const configPath = join(root, 'config.json'), dist = join(root, 'dist'), out = join(dist, 'data');
+  delete config.site.url;
+  config.site.basePath = '/vitrina/';
+  config.libraryUrl = '/';
+  await writeFile(configPath, JSON.stringify(config));
+  await buildInstallation({ configPath, out: dist });
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  const commit = message => git('-c', 'user.name=Vitrina test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', message);
+  git('init', '-q');
+  git('add', 'library');
+  commit('Reviewed OKF');
+  const indexedCommit = git('rev-parse', 'HEAD'), tree = git('rev-parse', 'HEAD:library');
+  const name = 'library/family/árvíz 100%.mp4.md';
+  const reviewed = await readFile(join(root, name), 'utf8');
+  await writeFile(join(root, name), reviewed.replace('Family video', 'Staged title'));
+  git('add', name);
+  const result = await buildIndex(configPath, out, { committedOKF: true });
+  assert.equal(result.dirtyOKF, true);
+  assert.equal(result.okfCommit, indexedCommit);
+  assert.equal(result.okfTree, tree);
+  const pointer = JSON.parse(await readFile(join(out, 'current.json'), 'utf8'));
+  const catalog = JSON.parse(await readFile(join(out, pointer.catalogUrl), 'utf8'));
+  assert.equal(catalog.items[1].metadata.title, 'Family video');
+  const db = new DatabaseSync(join(out, pointer.fullTextUrl), { readOnly: true });
+  try {
+    const meta = db.prepare('SELECT value FROM meta WHERE key=?');
+    assert.equal(meta.get('okfCommit').value, indexedCommit);
+    assert.equal(meta.get('okfTree').value, tree);
+    assert.equal(meta.get('inventoryScannedAt').value, result.inventoryScannedAt);
+  } finally { db.close(); }
+  git('restore', '--staged', name);
+  await writeFile(join(root, 'README.md'), 'Unrelated');
+  git('add', 'README.md');
+  commit('Unrelated change');
+  assert.notEqual(git('rev-parse', 'HEAD'), indexedCommit);
+  await deploy(configPath, dist, { apply: true, activate: true });
+  assert.equal(await readFile(join(root, 'storage/family/árvíz 100%.mp4.md'), 'utf8'), reviewed);
+  const entry = join(root, 'storage/vitrina/index.html');
+  const active = await readFile(entry, 'utf8');
+  git('add', name);
+  commit('OKF changed');
+  const remote = deployTransport({ type: 'local', root: join(root, 'storage') });
+  await assert.rejects(deploy(configPath, dist, { remote, apply: true, activate: true }), /Committed OKF changed/);
+  assert.equal(await readFile(entry, 'utf8'), active);
 });

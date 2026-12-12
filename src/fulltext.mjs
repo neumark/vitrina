@@ -25,7 +25,7 @@ export function passages(text, includeTranscript = true) {
   return result;
 }
 
-export async function buildFulltext(catalog, config, output) {
+export async function buildFulltext(catalog, config, output, okf) {
   const { DatabaseSync } = await import('node:sqlite').catch(() => { throw new Error('Full-text bake requires a Node version with node:sqlite'); });
   const path = resolve(output), temporary = path + '.' + randomUUID() + '.tmp';
   await mkdir(dirname(path), { recursive: true });
@@ -38,8 +38,10 @@ export async function buildFulltext(catalog, config, output) {
       CREATE TABLE passages(id INTEGER PRIMARY KEY, path TEXT NOT NULL, kind TEXT NOT NULL, start_ms INTEGER, text TEXT NOT NULL);
       CREATE VIRTUAL TABLE passages_fts USING fts5(text, content='passages', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
       CREATE INDEX passages_path ON passages(path);`);
-    db.prepare('INSERT INTO meta(key,value) VALUES (?,?)').run('catalog_hash', hash);
-    db.prepare('INSERT INTO meta(key,value) VALUES (?,?)').run('format_version', '1');
+    const meta = db.prepare('INSERT INTO meta(key,value) VALUES (?,?)');
+    meta.run('catalog_hash', hash);
+    meta.run('format_version', '1');
+    if (okf) for (const field of ['okfCommit', 'okfTree', 'inventoryScannedAt']) meta.run(field, okf[field]);
     const insert = db.prepare('INSERT INTO passages(path,kind,start_ms,text) VALUES (?,?,?,?)');
     const index = db.prepare('INSERT INTO passages_fts(rowid,text) VALUES (last_insert_rowid(),?)');
     const seen = new Set();

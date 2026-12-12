@@ -12,9 +12,14 @@ const [command, ...args] = process.argv.slice(2),
 try {
   if (args.includes('--help') || command === 'help') {
     console.log("Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload|index|deploy|rollback> --config config.json [--base-url URL] [--operator-config PATH for operator commands]\nmetadata: --file PATH [--message TEXT] [--title TITLE] [--summary TEXT] [--tag TAG]... [--transcript PATH] [--analyze|--no-agent] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply]. Dry run by default; --apply transfers media and stages local OKF, not remote metadata.\nindex: [--out dist/data] [--dry-run]. Inventories physical storage and builds local release assets only.\ndeploy: [--out dist] [--app-path /vitrina/] [--apply] [--activate]. Dry run by default; --apply stages immutable assets, and --apply --activate also switches the live entry point last.\nrollback: --app-id HEX24 [--apply]. Verifies a retained release before explicitly switching the live entry back.\nOperator commands read ignored .vitrina/operator.json when present, or an explicit --operator-config file. Review metadata before publishing; --transcript does not transcribe video.");
+    console.log("index --committed-okf: read from the committed library tree and record the commit, tree and scan time in SQLite.");
     process.exit(0);
   }
   for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--committed-okf' && command === 'index') {
+      options['committed-okf'] = true;
+      continue;
+    }
     if (["--allow-degraded", "--analyze", "--no-agent", "--apply", "--dry-run", "--activate"].includes(args[i])) {
       options[args[i].slice(2)] = true;
       continue;
@@ -65,7 +70,7 @@ try {
   } else if (command === 'index') {
     if (options.source || options.env || options['public-url'] || options['base-url'] || options.apply || options.file || options.proposal || options.directory || options.tags.length || options.analyze || options['no-agent'])
       throw new Error('Unsupported index option');
-    console.log(JSON.stringify({ ok: true, ...(await buildIndex(options.config || 'config.json', options.out || 'dist/data', { dryRun: Boolean(options['dry-run']), operatorConfig: options['operator-config'] })) }));
+    console.log(JSON.stringify({ ok: true, ...(await buildIndex(options.config || 'config.json', options.out || 'dist/data', { dryRun: Boolean(options['dry-run']), operatorConfig: options['operator-config'], committedOKF: options['committed-okf'] })) }));
   } else if (command === 'deploy') {
     if (options.source || options.env || options['public-url'] || options['base-url'] || options.file || options.proposal || options.directory || options.tags.length || options.analyze || options['no-agent'] || (options.apply && options['dry-run']))
       throw new Error('Unsupported deploy option');
