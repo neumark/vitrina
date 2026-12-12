@@ -22,6 +22,8 @@ const validators = new Map(companionDescriptor.methods.map(({ method, paramsSche
   [method, { params: ajv.compile(paramsSchema), result: ajv.compile(resultSchema) }]));
 const bundlePath = '/admin/';
 const repository = 'neumark/vitrina';
+const productionHost = 'https://immediately.run';
+const localHost = 'https://local.immediately.run';
 const readMethods = new Set(['vitrina.status', 'vitrina.check-sources', 'vitrina.check-inventory', 'vitrina.index-status']);
 
 function installSettings(input) {
@@ -40,10 +42,11 @@ function installSettings(input) {
 }
 
 export async function startAdminServer({
-  directory, mode, baseURL, packageArchive, revision, readOnly = false, confirmEffect = async () => false,
+  directory, mode, baseURL, packageArchive, revision, host = productionHost, readOnly = false, confirmEffect = async () => false,
 } = {}) {
   if (!['install', 'admin'].includes(mode)) throw new Error('Invalid admin mode');
   if (!revisionPattern.test(revision || '')) throw new Error('An exact Vitrina bundle commit is required');
+  if (host !== productionHost && host !== localHost) throw new Error('Use https://immediately.run or https://local.immediately.run');
   const root = resolve(directory), configPath = join(root, 'config.json'), dist = join(root, 'dist');
   let proposal, currentMode = mode;
   const review = (operation, input, { review: digest, target, ...plan }) => {
@@ -123,9 +126,10 @@ export async function startAdminServer({
   }
 
   const methods = companionDescriptor.methods.filter(({ method }) => !readOnly || readMethods.has(method));
-  return listenCompanion({
+  const session = await listenCompanion({
     stage: { provider: 'github', repository, commit: revision, bundlePath },
     descriptor: { schemaVersion: 1, methods },
+    mediator: host === localHost ? 'https://sandbox.local.immediately.run' : undefined,
     validateParams: (method, params) => validators.get(method).params(params),
     async invoke(method, params, signal) {
       try {
@@ -140,6 +144,7 @@ export async function startAdminServer({
     },
     onClose: () => { proposal = undefined; },
   });
+  return { ...session, host };
 }
 
 export async function resolveAdminRevision(version, fetcher = fetch) {
@@ -152,9 +157,9 @@ export async function resolveAdminRevision(version, fetcher = fetch) {
   return release.gitHead;
 }
 
-export function adminLaunchURL({ stage, origin, launchId, secret }) {
+export function adminLaunchURL({ stage, origin, launchId, secret, host = productionHost }) {
   const locator = new URLSearchParams({ 'ir-companion': JSON.stringify({ version: 1, origin, launchId, secret }) });
-  return `https://immediately.run/present/github/${stage.repository}/${stage.commit}/bundle${stage.bundlePath}#${locator}`;
+  return `${host}/present/github/${stage.repository}/${stage.commit}/bundle${stage.bundlePath}#${locator}`;
 }
 
 async function confirmInTerminal(effect, signal) {
