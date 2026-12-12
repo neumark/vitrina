@@ -14,6 +14,16 @@ The CLI prepares local releases and performs read-only diagnostics. It does not 
 
 For a Git-owned `library/`, use `vitrina index --committed-okf` to index the committed Markdown rather than the worktree. The receipt and SQLite index identify that commit, its OKF tree and the time of the storage scan. Commit reviewed OKF edits before running it. Activation rejects a release if the committed OKF tree has advanced since indexing; unrelated commits do not block it.
 
+## Developer installer
+
+The immediately.run admin bundle and loopback CLI are under implementation; see [VIT-45](../tickets/VIT-45.md) for the production connection gate. The headless workflow is available in this checkout:
+
+1. Write a local settings JSON object with `config` (the installation config) and `viewer` (the exact `{ "tag": ..., "sha256": ... }` pin from the reviewed GitHub Release).
+2. `vitrina init --directory my-library --settings settings.json` previews the scaffold. Add `--apply` to create the project. During development, `--package /path/to/packed-vitrina.tgz` explicitly selects a local npm pack; do not use that machine-specific dependency for a portable install.
+3. Configure the read credentials in ignored `.env` and set up the write transport. Review and commit `library/` before `npm run refresh`.
+4. `npm run deploy -- --activate` previews activation. Review its destinations before adding `--apply --review DIGEST`, using the returned `review` digest. Use `vitrina adopt --directory PATH` for read-only inspection of an existing instance.
+5. To change the viewer pin or refresh staged public configuration, prepare a new staging directory. Activation preserves the previous app and catalog for rollback.
+
 ## Troubleshooting
 
 - **HTTP 401/403:** check subaccount access and credentials with the operator; do not retry indefinitely.

@@ -28,3 +28,8 @@
 
 - `node scripts/probe-admin-bridge.mjs <site-main>/devbridge` used Chrome 158 and the mediator from site-main `cec384f35457b9218fed04d408f84be38b154c9f`. With the original mediator the new route was refused. With one candidate POST route, a synthetic host sent authenticated JSON to real loopback Node; bad credentials, an unlisted route and denied Chrome permission were refused. The browser used intercepted host/mediator origins and a normal permission decision set in the test context. This proves browser transport, not production bundle authorization or platform release readiness.
 - `node scripts/probe-viewer-release.mjs` checked a digest-pinned synthetic ZIP, same-origin loading of the archived worker/WASM in Chrome, a grouped FTS5 index from the committed version of a staged-edited note, a zero-result query and independent discovery of both editions through the existing Apache loader. Storage Box staging/activation and automatic browser fallback were outside this fixture.
+
+## Implementation verification
+
+- `npm run test:browser` now exercises a synthetic HTTPS Storage Box release, from packaged archive through deploy and rollback. It checks same-origin WASM, one book card and two available editions, a missing member, stable file links, no JSON catalog fetch during indexed browsing, and Apache fallback only after SQLite failure.
+- `scripts/admin-browser-check.mjs` runs the real wizard React component against the real Node service through a fixture host, including preview, explicit approval, project creation from the packed CLI and reopening in admin mode. The production immediately.run host grant, its actual permission flow and deployment remain gates for VIT-45. The fixture neither changes that host nor bypasses its real capability rules.

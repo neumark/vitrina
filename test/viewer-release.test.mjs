@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { prepareViewer } from '../src/viewer-release.mjs';
@@ -78,21 +78,58 @@ test('a packed CLI prepares the pinned viewer, activates two releases and rolls 
     };`);
   const cli = (...args) => JSON.parse(execFileSync(process.execPath, [
     '--import', shim, join(root, 'node_modules/@neumark/vitrina/bin/vitrina.mjs'), ...args,
-  ], { cwd: root, encoding: 'utf8', timeout: 30_000 }));
+  ], { cwd: root, encoding: 'utf8', timeout: 30_000, stdio: 'pipe' }));
   const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
   await mkdir(join(root, 'storage'));
   await mkdir(join(root, 'library'));
   await writeFile(join(root, 'library/index.md'), '# Empty library\n');
   git('init', '-q');
+  await writeFile(join(root, '.gitignore'), '.vitrina/\n.env\ndist/\nnode_modules/\n');
+  const skills = cli('install-skills');
+  assert.deepEqual(skills.actions.map(result => result.action), ['create', 'create', 'create']);
+  assert.ok(cli('install-skills').actions.every(result => result.action === 'unchanged'));
+  const visible = git('ls-files', '--others', '--exclude-standard').toString().split('\n');
+  for (const name of [skills.manifest, ...skills.actions.map(item => item.path)]) assert.ok(visible.includes(name));
   git('add', 'library');
   git('-c', 'user.name=Vitrina test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'Library');
   assert.equal(cli('prepare-viewer').tag, tag);
   cli('index', '--committed-okf');
-  const first = cli('deploy', '--apply', '--activate');
+  const app = join(root, 'dist/app.js'), appBytes = await readFile(app);
+  await writeFile(app, 'unexpected edit');
+  assert.throws(() => cli('deploy', '--activate'), /Prepared viewer asset was modified/);
+  await writeFile(app, appBytes);
+  const approval = cli('deploy', '--activate').review;
+  assert.throws(() => cli('deploy', '--require-review', '--apply', '--activate'), /--review digest/);
+  assert.throws(() => cli('deploy', '--apply', '--activate', '--review', 'old'), /Deployment plan changed/);
+  const first = cli('deploy', '--require-review', '--apply', '--activate', '--review', approval);
+  assert.ok(first.staged.every(path => !path.includes('.agents') && !path.includes('SKILL.md')));
+  if (process.env.VITRINA_INSTANCE_DEPLOY_WRAPPER) {
+    await mkdir(join(root, 'scripts'));
+    const wrapper = join(root, 'scripts/deploy.sh');
+    await copyFile(process.env.VITRINA_INSTANCE_DEPLOY_WRAPPER, wrapper);
+    const dryRun = JSON.parse(execFileSync('bash', [wrapper, '--activate'], { cwd: root, encoding: 'utf8' }));
+    assert.ok([...dryRun.paths, ...dryRun.okfPaths].every(path => !path.includes('.agents') && !path.includes('SKILL.md')));
+  }
   await writeFile(join(root, 'storage/second.pdf'), 'synthetic PDF');
   cli('index', '--committed-okf');
   const second = cli('deploy', '--apply', '--activate');
   assert.equal(second.previousAppId, first.appId);
   assert.equal(cli('rollback', '--app-id', first.appId, '--apply').activated, true);
   assert.match(await readFile(join(root, 'storage/vitrina/index.html'), 'utf8'), new RegExp(first.appId));
+
+  const newRoot = join(root, 'new-instance'), settings = join(root, 'settings.json');
+  await writeFile(settings, JSON.stringify({
+    config: JSON.parse(await readFile(join(root, 'config.json'), 'utf8')),
+    viewer: JSON.parse(await readFile(join(root, 'viewer-release.json'), 'utf8')),
+  }));
+  const initArgs = ['init', '--directory', newRoot, '--settings', settings, '--package', join(root, pkg.filename)];
+  assert.equal(cli(...initArgs).dryRun, true);
+  await assert.rejects(stat(newRoot), { code: 'ENOENT' });
+  assert.equal(cli(...initArgs, '--apply').dryRun, false);
+  assert.equal((await stat(join(newRoot, '.env'))).mode & 0o777, 0o600);
+  assert.equal(cli('adopt', '--directory', newRoot).credentialsConfigured, false);
+  const original = await readFile(join(newRoot, 'config.json'));
+  assert.throws(() => cli(...initArgs, '--apply'), /new or empty local directory/);
+  assert.deepEqual(await readFile(join(newRoot, 'config.json')), original);
+  assert.ok(await stat(join(newRoot, 'package-lock.json')));
 });

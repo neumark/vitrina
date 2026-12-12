@@ -43,7 +43,10 @@ export async function buildFulltext(catalog, config, output, okf, objects) {
     meta.run('catalog_hash', hash);
     meta.run('format_version', '1');
     if (okf) for (const field of ['okfCommit', 'okfTree', 'inventoryScannedAt']) meta.run(field, okf[field]);
-    if (objects) meta.run('object_release', objects.releaseId);
+    if (objects) {
+      meta.run('object_release', objects.releaseId);
+      meta.run('object_format', '1');
+    }
     const insert = db.prepare('INSERT INTO passages(path,kind,start_ms,text) VALUES (?,?,?,?)');
     const index = db.prepare('INSERT INTO passages_fts(rowid,text) VALUES (last_insert_rowid(),?)');
     const seen = new Set();

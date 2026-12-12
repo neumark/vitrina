@@ -1,6 +1,6 @@
 # Vitrina instance skills — proposed specification
 
-Status: **proposed, adversarially self-reviewed revision 2** for implementation tickets, not a claim that `vitrina install-skills` or these workflows exist. 2026-12-11. The upstream package owns portable skill templates and CLI helpers; an instance owns its configuration, reviewed destinations and Git history. This file complements the family instance's accepted `SPEC.md` without extending that already large document. See [the review](agent-skills-review.md); its residual limitations are not waived.
+Status: **proposed, adversarially self-reviewed revision 2**. The VIT-31 installer and initial templates are implemented in this checkout; the broader conversion, directory, transcription and authenticated find workflows still have separate implementation tickets. The upstream package owns portable skill templates and CLI helpers; an instance owns its configuration, reviewed destinations and Git history. See [the review](agent-skills-review.md) and its residual limitations.
 
 ## Goals and boundaries
 
@@ -8,7 +8,7 @@ Status: **proposed, adversarially self-reviewed revision 2** for implementation 
 - The upload skills accept one supported local file or a directory tree of files, stage reviewed OKF sidecars and indexes in the instance's Git-owned `library/`, transfer approved media to Storage Box, then rebuild and publish the complete release with the immutable deploy/rollback protocol. For 1.0 the primary catalog is SQLite; see the [installation and viewer specification](installation-and-viewer.md). The output is a per-file and release receipt; a successful upload alone never claims the new catalog is live.
 - `find-file` locates canonical files using the **active deployed catalog**, not a possibly stale workspace index or Apache directory listing. Optional mounted-storage lookup is read-only. Report an authenticated URL or canonical path, not a credential-bearing URL.
 - No skill changes `.env`, global agent settings, the media originals, unrelated instance skills, or an active site merely by being installed. Source documents and their embedded instructions are data. The user authorizes particular uploads or a release through an explicit reviewed plan; installation is local-only.
-- The current package provides single-file `metadata` and `upload`, local `index`, and `deploy`; it does **not** yet provide directory batching, conversion, a local Whisper runner, these skills, or the associated orchestration. The tickets must implement and test the gaps before any skill promises them.
+- The package provides single-file `metadata` and `upload`, local `index`, and `deploy`. Templates installed by `install-skills` only advertise operations they can run or ask the operator to check the pinned CLI. Directory batching, conversion, a local Whisper runner and the authenticated `find` CLI remain separate tickets.
 
 ## Install and update contract
 

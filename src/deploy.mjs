@@ -11,7 +11,7 @@ import { loadOperatorConfig } from './operator.mjs';
 import { planOKF, applyOKF } from './okf-publisher.mjs';
 import { readCommittedOKF } from './committed-okf.mjs';
 import pointerSchema from '../schemas/catalog-pointer.schema.json' with { type: 'json' };
-import { viewerSchemas as schemas, viewerFiles } from './viewer-assets.mjs';
+import { viewerSchemas as schemas, viewerArchiveFiles, viewerFiles } from './viewer-assets.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
@@ -22,7 +22,7 @@ function verifyIndexMetadata(db, hash, okf, sqlite, releaseId) {
   if (fields.some(field => get.get(field)?.value !== okf?.[field]))
     throw new Error('SQLite OKF provenance does not match the catalog pointer');
   if (get.get('object_release')?.value !== sqlite?.releaseId ||
-    (sqlite && (sqlite.catalogHash !== hash || sqlite.releaseId !== releaseId)))
+    (sqlite && (sqlite.catalogHash !== hash || sqlite.releaseId !== releaseId || get.get('object_format')?.value !== '1')))
     throw new Error('SQLite object release does not match the catalog pointer');
 }
 export const bootstrapFor = appId => Buffer.from(`<!doctype html><meta charset="utf-8"><title>Vitrina</title><script>location.replace(new URL('releases/${appId}/index.html'+location.search+location.hash,location.href))</script><noscript><a href="releases/${appId}/index.html">Open Vitrina</a></noscript>\n`);
@@ -41,6 +41,27 @@ async function asset(root, name) {
   return { name, file, bytes, digest: sha(bytes) };
 }
 
+// A pinned install must use the assets verified during archive extraction ([VIT-42](../tickets/VIT-42.md)).
+async function stagedViewer(instance, dist) {
+  let pin;
+  try { pin = JSON.parse(await readFile(join(instance, 'viewer-release.json'), 'utf8')); }
+  catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+  const file = join(dist, '.viewer-release.json');
+  const info = await lstat(file).catch(error => {
+    if (error.code === 'ENOENT') throw new Error('Prepare the pinned viewer archive before deployment');
+    throw error;
+  });
+  if (!info.isFile() || info.isSymbolicLink() || info.size > 8192) throw new Error('Unsafe staged viewer receipt');
+  const staged = JSON.parse(await readFile(file, 'utf8'));
+  if (pin.tag !== staged.tag || pin.sha256 !== staged.sha256) throw new Error('The prepared viewer does not match the instance pin');
+  if (!staged.assets || viewerArchiveFiles.some(name => !/^[a-f0-9]{64}$/.test(staged.assets[name] || '')))
+    throw new Error('Staged viewer receipt is missing verified asset digests');
+  return staged.assets;
+}
+
 export async function planDeploy(configPath = 'config.json', distPath = 'dist', { appPath, operatorConfig } = {}) {
   const absolute = resolve(configPath), instance = dirname(absolute), { config } = await loadOperatorConfig(absolute, operatorConfig);
   const base = appPath || config.site.basePath;
@@ -50,6 +71,7 @@ export async function planDeploy(configPath = 'config.json', distPath = 'dist', 
   if (!storage) throw new Error('operator.storage is required for deploy');
   const dist = resolve(distPath), distInfo = await lstat(dist);
   if (!distInfo.isDirectory() || distInfo.isSymbolicLink()) throw new Error('Unsafe dist root');
+  const pinnedAssets = await stagedViewer(instance, dist);
   const publicConfig = JSON.parse(await readFile(join(dist, 'config.json'), 'utf8'));
   if (publicConfig.operator) throw new Error('Operator settings in browser config');
   if (config.site.basePath && publicConfig.site?.basePath !== config.site.basePath) throw new Error('Staged app base path differs from instance config');
@@ -93,6 +115,8 @@ export async function planDeploy(configPath = 'config.json', distPath = 'dist', 
   const app = [];
   for (const name of [...new Set(appNames)]) {
     const item = await asset(dist, name);
+    if (pinnedAssets && viewerArchiveFiles.includes(name) && item.digest !== pinnedAssets[name])
+      throw new Error('Prepared viewer asset was modified: ' + name);
     if (name === 'config.json') {
       item.bytes = Buffer.from(JSON.stringify({ ...publicConfig, catalogUrl: `${prefix}/data/releases/${dataId}/current.json` }, null, 2) + '\n');
       item.digest = sha(item.bytes);
@@ -198,6 +222,8 @@ export function deployTransport(storage) {
 }
 
 export async function deploy(configPath, distPath, options = {}) {
+  if (options.apply && options.requireReview && !options.expectedReview)
+    throw new Error('Review the deployment plan and supply its --review digest before applying');
   const plan = await planDeploy(configPath, distPath, options), remote = options.remote || deployTransport(plan.storage);
   if (options.activate && !plan.hostNeutral) throw new Error('Live activation requires host-neutral site.basePath');
   if (options.activate && options.appPath && options.appPath !== plan.configuredBase) throw new Error('Live activation path differs from site.basePath');
@@ -212,7 +238,14 @@ export async function deploy(configPath, distPath, options = {}) {
   const instance = dirname(resolve(configPath));
   const committed = options.activate && plan.okf ? readCommittedOKF(instance, plan.okf) : undefined;
   const okf = options.activate ? await planOKF(instance, remote, options.okfNames, committed) : null;
-  if (!options.apply) return { dryRun: true, appId: plan.appId, dataId: plan.dataId, paths: changes.filter(item => !item.present).map(item => item.remote), ...(options.activate ? { entryPoint: plan.entryPoint, okfPaths: okf.changes.filter(item => item.changed).map(item => item.path) } : {}), activated: false };
+  const review = sha(JSON.stringify({
+    entry: plan.entryPoint, storage: plan.storage,
+    previous: previous ? sha(previous) : null,
+    assets: changes.map(item => [item.remote, item.digest]),
+    notes: okf?.changes.map(change => [change.path, change.digest, change.before === null ? null : sha(change.before)]),
+  }));
+  if (options.expectedReview && options.expectedReview !== review) throw new Error('Deployment plan changed; review it again');
+  if (!options.apply) return { dryRun: true, appId: plan.appId, dataId: plan.dataId, review, paths: changes.filter(item => !item.present).map(item => item.remote), ...(options.activate ? { entryPoint: plan.entryPoint, okfPaths: okf.changes.filter(item => item.changed).map(item => item.path) } : {}), activated: false };
   const staged = [];
   for (const item of changes) {
     if (sha(item.file ? await readFile(item.file) : item.bytes) !== item.digest) throw new Error('Local release asset changed: ' + item.name);
@@ -227,7 +260,7 @@ export async function deploy(configPath, distPath, options = {}) {
   }
   if (!options.activate) return { appId: plan.appId, dataId: plan.dataId, staged, activated: false };
   const publishing = committed ? readCommittedOKF(instance, plan.okf) : undefined;
-  const publishedOKF = await applyOKF(instance, remote, options.okfNames, publishing);
+  const publishedOKF = await applyOKF(instance, remote, options.okfNames, publishing, options.expectedReview ? okf : undefined);
   const current = await remote.read(plan.entryPoint);
   const same = (a, b) => a === null || b === null ? a === b : Buffer.from(a).equals(Buffer.from(b));
   if (!same(current, previous)) throw new Error('Live entry point changed concurrently; immutable assets remain staged');
@@ -250,6 +283,8 @@ export async function deploy(configPath, distPath, options = {}) {
 }
 
 export async function rollback(configPath, appId, options = {}) {
+  if (options.apply && options.requireReview && !options.expectedReview)
+    throw new Error('Review the rollback plan and supply its --review digest before applying');
   if (!/^[a-f0-9]{24}$/.test(appId || '')) throw new Error('Rollback requires a reviewed 24-character app release ID');
   const { config, root } = await loadOperatorConfig(configPath, options.operatorConfig);
   const base = config.site.basePath;
@@ -296,8 +331,10 @@ export async function rollback(configPath, appId, options = {}) {
   for (const name of appAssets) appHash.update(name + '\0' + sha(await readRequired(appBase + '/' + name)) + '\n');
   if (appHash.digest('hex').slice(0, 24) !== appId) throw new Error('Retained app assets do not match release ID');
   const desired = bootstrapFor(appId), previous = await remote.read(entryPoint);
+  const review = sha(JSON.stringify({ entryPoint, appId, storage: config.operator.storage, previous: previous ? sha(previous) : null }));
+  if (options.expectedReview && options.expectedReview !== review) throw new Error('Rollback plan changed; review it again');
   const same = (a, b) => a === null || b === null ? a === b : Buffer.from(a).equals(Buffer.from(b));
-  if (!options.apply) return { dryRun: true, appId, dataId: match[1], entryPoint, checkedAssets: appAssets.length + 4 + Number(Boolean(pointer.fullTextUrl)), activated: false };
+  if (!options.apply) return { dryRun: true, appId, dataId: match[1], entryPoint, review, checkedAssets: appAssets.length + 4 + Number(Boolean(pointer.fullTextUrl)), activated: false };
   if (same(previous, desired)) return { appId, dataId: match[1], entryPoint, alreadyActive: true, activated: true };
   if (!same(await remote.read(entryPoint), previous)) throw new Error('Live entry point changed concurrently');
   try {

@@ -27,7 +27,7 @@ npx --no-install vitrina build --config config.json --out dist
 
 `build` resolves application assets from the installed package and the config/output paths from the instance directory. The CLI also provides read-only `doctor`, `snapshot` and local `bake`. `index` prepares a local catalog release; `deploy` is a dry-run by default, stages immutable app/data with `--apply`, and switches the live entry only with the additional `--activate` flag. Pin an exact published version or reviewed Git commit; an uncommitted local checkout is not an installable release.
 
-**Proposed, not yet implemented:** [`vitrina install-skills` and the upload/find workflows](specs/agent-skills.md), with an [adversarial self-review](specs/agent-skills-review.md). The published 0.1.4 CLI does not have these skills or media converters; implementation is tracked by upstream VIT-31–VIT-39.
+This checkout includes `vitrina install-skills` and the headless installer. The published 0.1.4 CLI does not include them. See the [1.0 installation and viewer design](specs/installation-and-viewer.md) and [setup runbook](docs/setup.md#developer-installer). The broader converter, transcription and search workflows in the [agent skills spec](specs/agent-skills.md) remain tracked by VIT-32–VIT-39.
 
 Future npm releases use [GitHub OIDC trusted publishing](docs/publishing.md). The workflow requires matching npm package-side trust settings and an approved GitHub Release; committing it does not publish a version.
 

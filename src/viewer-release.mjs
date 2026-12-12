@@ -94,6 +94,8 @@ export async function prepareViewer({ configPath = 'config.json', out = 'dist', 
       await writeFile(file, bytes, { flag: 'wx' });
     }
     await writeBrowserConfig(config, absolute, output, [...viewerArchiveFiles, 'config.json']);
+    const assets = Object.fromEntries([...entries].map(([name, bytes]) => [name, sha256(bytes)]));
+    await writeFile(join(output, '.viewer-release.json'), JSON.stringify({ ...pin, assets }) + '\n', { flag: 'wx' });
   } catch (error) {
     await rm(output, { recursive: true, force: true });
     throw error;

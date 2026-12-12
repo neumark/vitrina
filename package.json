@@ -8,6 +8,7 @@
     "type": "git",
     "url": "git+https://github.com/neumark/vitrina.git"
   },
+  "immediately.run": { "content": ["admin"] },
   "publishConfig": {
     "access": "public"
   },
@@ -36,6 +37,7 @@
     "src/",
     "web/",
     "schemas/",
+    "templates/skills/",
     "examples/demo/",
     "LICENSE",
     "README.md"
@@ -46,7 +48,7 @@
     "vitrina": "node bin/vitrina.mjs",
     "check": "npm run typecheck && node scripts/check-project.mjs",
     "typecheck": "tsc --noEmit",
-    "test:browser": "npm run build && node scripts/browser-check.mjs && node scripts/release-browser-check.mjs"
+    "test:browser": "npm run build && node scripts/browser-check.mjs && node scripts/release-browser-check.mjs && node scripts/admin-browser-check.mjs"
   },
   "dependencies": {
     "@sqlite.org/sqlite-wasm": "3.55.0-build1",

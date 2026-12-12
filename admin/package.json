@@ -1,0 +1,13 @@
+{
+  "name": "@neumark/vitrina-admin",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "main": "src/App.tsx",
+  "immediately.run": { "render": "app" },
+  "dependencies": {
+    "@immediately-run/sdk": "0.99.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

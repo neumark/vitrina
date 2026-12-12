@@ -53,7 +53,8 @@ worker.addEventListener('message', async (event: MessageEvent<SearchRequest>) =>
   try {
     if (objects) {
       const db = await database(url, catalogHash);
-      if (db.selectValue('SELECT value FROM meta WHERE key=?', 'object_release') !== releaseId) throw new Error('Object release mismatch');
+      if (db.selectValue('SELECT value FROM meta WHERE key=?', 'object_release') !== releaseId ||
+        db.selectValue('SELECT value FROM meta WHERE key=?', 'object_format') !== '1') throw new Error('Object release mismatch');
       worker.postMessage({ id, result: queryObjects(db, objects, config) });
       return;
     }

@@ -43,8 +43,9 @@ export async function planOKF(root, remote, names, snapshot) {
   return { changes: changes.sort((a, b) => order(a.path, b.path)), baseline: expected };
 }
 
-export async function applyOKF(root, remote, names, snapshot) {
-  const plan = await planOKF(root, remote, names, snapshot), file = join(resolve(root), '.vitrina/okf-baseline.json');
+export async function applyOKF(root, remote, names, snapshot, reviewedPlan) {
+  const plan = reviewedPlan || await planOKF(root, remote, names, snapshot);
+  const file = join(resolve(root), '.vitrina/okf-baseline.json');
   const published = [];
   for (const change of plan.changes) {
     if (change.local && !(await readFile(change.local)).equals(change.bytes)) throw new Error('Local OKF changed before publication: ' + change.path);

@@ -18,7 +18,7 @@ export async function readIndexPointer(config: Config, configURL: string) {
   if (!config.catalogUrl) return null;
   const pointerUrl = new URL(config.catalogUrl, configURL);
   const response = await fetch(pointerUrl, { signal: AbortSignal.timeout(15_000) });
-  if (!response.ok) return null;
+  if (!response.ok) throw new Error('Configured catalog pointer is unavailable');
   const pointer = await response.json() as Pointer;
   if (!pointer.sqlite) return null;
   const url = new URL(pointer.fullTextUrl || '', pointerUrl);
