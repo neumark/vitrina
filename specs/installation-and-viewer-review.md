@@ -4,7 +4,7 @@
 
 | Failure case | Design correction and proof |
 | --- | --- |
-| The production host has no app-facing local service API. CSP and the mediator reject a new REST path even after a valid pairing link. | Keep host mediation; add typed Vitrina operations at the host, explicit mediator routes and an app/revision-bound grant. Exercise the original mediator and the proposed route addition in Chrome; separately prove the real host authorization and app navigation once integrated. |
+| The production host has no application-neutral local service API. CSP and the mediator reject a new REST path even after a valid pairing link. | Reuse the mediator for a platform-defined companion connection. Bind authorization to the exact running stage and keep Vitrina operations in the service. Test two distinct app/companion pairs on the same platform build. |
 | A different app, a pasted locator or a stale tab attempts a deployment. | Strip locator from sandbox/navigation, bind calls to the selected bundle and use expiring local sessions and one-use confirmations bound to the plan. Test a sibling mount and stale/replayed approval. |
 | A hosted UI could see a password entered into its own form; HTTPS and SSH checks also prove different permissions. | Enter secrets locally; expose only status. Auth scopes, redirects, preflight and the write-transport check must not forward those credentials. Check artifact/response/log contents in synthetic tests. |
 | Installing over a live instance overwrites its skills, working tree or root entry. | Require distinct init/adopt modes, conflict preflight and explicit staging/activation. Run first against fixtures and then read-only against the existing family instance. Keep the current active entry recoverable before any activation. |
@@ -32,9 +32,11 @@
 ## Implementation verification
 
 - `npm run test:browser` now exercises a synthetic HTTPS Storage Box release, from packaged archive through deploy and rollback. It checks same-origin WASM, one book card and two available editions, a missing member, stable file links, no JSON catalog fetch during indexed browsing, and Apache fallback only after SQLite failure.
-- `scripts/admin-browser-check.mjs` runs the real wizard React component against the real Node service through a fixture host, including preview, explicit approval, project creation from the packed CLI and reopening in admin mode. The production checks below cover the separate host authorization and permission gates.
+- `scripts/admin-browser-check.mjs` runs the real wizard against the encrypted Node endpoint through a fixture host. It creates a project from a packed CLI, prepares a checksum-pinned viewer, indexes a committed OKF tree and activates against disposable storage. A declined terminal confirmation and a changed storage target both leave the entry point unwritten. It then reopens the project read-only. `test/admin-server.test.mjs` checks a sibling stage, replay, unapproved methods and stale preview receipts. These checks do not exercise consent in the deployed host.
 
 ## Production pilot
+
+These runs verified the earlier app-specific pilot. They do not satisfy the [application-neutral connection requirement](installation-and-viewer.md#local-companion-boundary). The host PR is held; its checks are historical evidence for the transport and wizard behavior.
 
 The [host change](https://github.com/immediately-run/immediately-run-site-main/pull/817) binds the mediator call to the reviewed GitHub stage and excludes editor overlays. Normal Chrome sandboxing exposed a real difference from the fixture: native form submission does not run in the contained frame. The wizard now handles button and keyboard actions without submitting a browser form.
 

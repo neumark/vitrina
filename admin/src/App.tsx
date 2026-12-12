@@ -1,29 +1,35 @@
 // Hosted entry; a reviewed host grant owns the connection ([VIT-45](../../tickets/VIT-45.md)).
 import React from 'react';
+import { invoke } from '@immediately-run/sdk/catalog';
+import { protocolRequest } from '@immediately-run/sdk/sandboxUtils';
+import { companionDescriptor } from './companion-contract.mjs';
+import type { CompanionParams, CompanionResults } from './companion-types';
 import { Wizard } from './Wizard';
 
-type HostTransport = {
-  protocolRequest(protocol: string, method: string, params: unknown[]): Promise<{
-    ok: boolean;
-    data?: unknown;
-    message?: string;
-  }>;
-};
+type Catalog = { schemaVersion: number; methods: { method: string; paramsSchema: unknown; resultSchema: unknown }[] };
 
-async function request<T>(envelope: { version: 1; operation: string; input?: Record<string, unknown> }) {
-  const runtime = globalThis as typeof globalThis & { __immediatelyRun__?: { transport: HostTransport } };
-  const transport = runtime.__immediatelyRun__?.transport;
-  if (!transport) throw new Error('Open this wizard from the Vitrina CLI on immediately.run.');
-  const timeoutMs = envelope.operation === 'status' ? 8000 : 180_000;
-  let timer: ReturnType<typeof setTimeout>;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('The host has not answered. Check the local session before retrying.')), timeoutMs);
-  });
-  try {
-    const reply = await Promise.race([transport.protocolRequest('vitrina', 'admin', [envelope]), deadline]);
-    if (!reply?.ok) throw new Error(reply?.message || 'The immediately.run host refused this operation.');
-    return reply.data as T;
-  } finally { clearTimeout(timer!); }
+// RFC 8785 property ordering for the JSON schemas received over the typed catalog.
+function canonicalJSON(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJSON).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    return `{${Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+      .map(([key, item]) => `${JSON.stringify(key)}:${canonicalJSON(item)}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+async function request<K extends keyof CompanionParams>(operation: K, params: CompanionParams[K]) {
+  const method = `vitrina.${operation}`;
+  const expected = companionDescriptor.methods.find(entry => entry.method === method);
+  const catalog = await invoke<Catalog>('companion:catalog', {});
+  const offered = catalog?.schemaVersion === 1 && catalog.methods.find(entry => entry.method === method);
+  if (!offered || !expected || canonicalJSON(expected.paramsSchema) !== canonicalJSON(offered.paramsSchema) ||
+      canonicalJSON(expected.resultSchema) !== canonicalJSON(offered.resultSchema))
+    throw new Error('This method is unavailable for the current companion connection.');
+  // The host gives invocation up to 180 seconds, including terminal confirmation.
+  const reply = await protocolRequest('companion', 'invoke', [{ method, params }], { timeoutMs: 182_000 });
+  if (!reply?.ok) throw new Error(reply?.message || 'The immediately.run host refused this operation.');
+  return reply.data as CompanionResults[K];
 }
 
 export default function App() {

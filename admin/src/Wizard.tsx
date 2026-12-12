@@ -1,17 +1,20 @@
 // Vitrina installation and administration UI ([VIT-45](../../tickets/VIT-45.md)).
 import React, { useEffect, useState } from 'react';
+import type { CompanionParams, CompanionResults } from './companion-types';
 
-type Request = <T>(envelope: { version: 1; operation: string; input?: Record<string, unknown> }) => Promise<T>;
-type Status = { mode: 'install' | 'admin'; root: string; name?: string; credentialsConfigured?: boolean; dirtyOKF?: boolean };
-type Plan = { approval: string; plan: { files?: string[]; paths?: string[]; okfPaths?: string[]; entryPoint?: string; appId?: string } };
+type Request = <K extends keyof CompanionParams>(operation: K, params: CompanionParams[K]) => Promise<CompanionResults[K]>;
+type Action = 'install' | 'stage' | 'deploy' | 'rollback';
+type Plan = {
+  approval: string;
+  plan: { files?: string[]; paths?: string[]; okfPaths?: string[]; entryPoint?: string; appId?: string };
+};
 
 export function Wizard({ request }: { request: Request }) {
-  const [status, setStatus] = useState<Status>();
+  const [status, setStatus] = useState<CompanionResults['status']>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [result, setResult] = useState<Record<string, unknown>>();
-  const [review, setReview] = useState<{ action: string; response: Plan }>();
-  const ask = <T,>(operation: string, input?: Record<string, unknown>) => request<T>({ version: 1, operation, input });
+  const [result, setResult] = useState<unknown>();
+  const [review, setReview] = useState<{ action: Action; response: Plan }>();
 
   async function run(task: () => Promise<void>) {
     setBusy(true);
@@ -20,20 +23,30 @@ export function Wizard({ request }: { request: Request }) {
     catch (error) { setError(error instanceof Error ? error.message : 'Vitrina operation failed'); }
     finally { setBusy(false); }
   }
-  const load = () => run(async () => setStatus(await ask<Status>('status')));
+  const load = () => run(async () => setStatus(await request('status', {})));
   useEffect(() => { void load(); }, []);
 
-  function plan(action: string, input?: Record<string, unknown>) {
+  function plan(action: Action, work: () => Promise<Plan>) {
     setReview(undefined);
-    return run(async () => setReview({ action, response: await ask<Plan>('plan-' + action, input) }));
+    return run(async () => setReview({ action, response: await work() }));
   }
-  function perform(action: string) {
-    return run(async () => setResult(await ask<Record<string, unknown>>(action)));
+  function perform(action: 'check-sources' | 'check-inventory' | 'index-status' | 'refresh') {
+    return run(async () => setResult(await request(action, {})));
   }
-  function reviewForm(form: HTMLFormElement | null, action: string) {
-    if (!busy && form?.reportValidity()) void plan(action, Object.fromEntries(new FormData(form)));
+  function reviewForm(form: HTMLFormElement | null, action: 'install' | 'rollback') {
+    if (busy || !form?.reportValidity()) return;
+    const data = new FormData(form);
+    const text = (field: string) => String(data.get(field) ?? '');
+    if (action === 'rollback') {
+      void plan(action, () => request('plan-rollback', { appId: text('appId') }));
+    } else {
+      void plan(action, () => request('plan-install', {
+        name: text('name'), appPath: text('appPath'), libraryPath: text('libraryPath'),
+        accent: text('accent'), viewerTag: text('viewerTag'), viewerSha256: text('viewerSha256'),
+      }));
+    }
   }
-  function reviewOnEnter(event: React.KeyboardEvent<HTMLFormElement>, action: string) {
+  function reviewOnEnter(event: React.KeyboardEvent<HTMLFormElement>, action: 'install' | 'rollback') {
     if (event.key !== 'Enter' || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return;
     event.preventDefault();
     reviewForm(event.currentTarget, action);
@@ -51,9 +64,10 @@ export function Wizard({ request }: { request: Request }) {
       <button type="button" disabled={busy} onClick={() => setReview(undefined)}>Cancel</button>{' '}
       <button type="button" disabled={busy} onClick={() => void run(async () => {
         setReview(undefined);
-        setResult(await ask<Record<string, unknown>>(review.action, { approval: review.response.approval }));
-        setStatus(await ask<Status>('status'));
-      })}>Confirm {review.action}</button>
+        setResult(await request(review.action, { approval: review.response.approval }));
+        setStatus(await request('status', {}));
+      })}>Request {review.action}</button>
+      <p>Review and approve the exact change in the Vitrina terminal to continue.</p>
       <ul>{[...(review.response.plan.files || []), ...(review.response.plan.paths || []), ...(review.response.plan.okfPaths || [])]
         .map((path, i) => <li key={i}><code>{path}</code></li>)}</ul>
     </section>}
@@ -77,14 +91,14 @@ export function Wizard({ request }: { request: Request }) {
         <button disabled={busy} onClick={() => void perform('check-inventory')}>Check inventory transport</button>{' '}
         <button disabled={busy} onClick={() => void perform('index-status')}>Index freshness</button></p>
       <p><button disabled={busy} onClick={() => void perform('refresh')}>Prepare viewer and catalog</button>{' '}
-        <button disabled={busy} onClick={() => void plan('stage')}>Review staging</button>{' '}
-        <button disabled={busy} onClick={() => void plan('deploy')}>Review activation</button></p>
+        <button disabled={busy} onClick={() => void plan('stage', () => request('plan-stage', {}))}>Review staging</button>{' '}
+        <button disabled={busy} onClick={() => void plan('deploy', () => request('plan-deploy', {}))}>Review activation</button></p>
       <form onSubmit={event => event.preventDefault()} onKeyDown={event => reviewOnEnter(event, 'rollback')}>
         <label>Retained app release ID <input name="appId" required pattern="[a-f0-9]{24}" /></label>{' '}
         <button disabled={busy} type="button" onClick={event => reviewForm(event.currentTarget.form, 'rollback')}>Review rollback</button>
       </form>
     </section>}
     {busy && <p role="status">Waiting for the local Vitrina process…</p>}
-    {result && <section><h2>Result</h2><pre>{JSON.stringify(result, null, 2)}</pre></section>}
+    {result !== undefined && <section><h2>Result</h2><pre>{JSON.stringify(result, null, 2)}</pre></section>}
   </main>;
 }

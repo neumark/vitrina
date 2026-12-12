@@ -26,15 +26,9 @@ Reopen admin without `--read-only` after reviewing the target. Start with a new 
 
 ## Production pilot
 
-The public `npx` install is waiting for a compatible npm release, an exact matching host grant and a published viewer archive. In the meantime, the checkout CLI can open the existing production pilot for inspection:
+The public `npx` install is waiting for an [application-neutral companion connection](../specs/installation-and-viewer.md#local-companion-boundary), a compatible npm release and a published viewer archive. The [earlier production pilot](../specs/installation-and-viewer-review.md#production-pilot) used a Vitrina-specific grant. The current CLI uses the general encrypted protocol from [platform PR #817](https://github.com/immediately-run/immediately-run-site-main/pull/817) and needs a host that supports it.
 
-```sh
-node bin/vitrina.mjs admin --read-only --directory /path/to/instance \
-  --bundle-ref 63e13217047beb290f440e44d751c6e1cfba7e4f \
-  --base-url https://YOUR-SUBACCOUNT.your-storagebox.de/
-```
-
-Run this from the Vitrina checkout after `npm ci`; keep the terminal open and the printed connection link private. The pin is from the [pilot rollout](https://github.com/immediately-run/deploy/actions/runs/48967637686). This verifies the hosted wizard connection without using the published npm entry point. The pilot cannot complete a normal archive-based installation while the release artifacts are missing.
+Keep the terminal open and the printed connection link private. A browser request for install, staging, activation or rollback only starts a confirmation in that terminal. Check the project or storage target and the plan there before accepting it.
 
 ## Headless installer
 

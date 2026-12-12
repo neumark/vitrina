@@ -4,25 +4,25 @@ A configurable media library for Hetzner Storage Box. Contributors upload with S
 
 ## Quickstart: install on Hetzner Storage Box
 
-**Release status:** The hosted wizard is running as a [pinned production pilot](docs/setup.md#production-pilot). The published npm package (`0.1.4`) does not have `install`, and no GitHub Release includes `vitrina-viewer.zip` yet. The public steps below require an installer release and its published viewer archive. If `install` prints CLI usage, setup has stopped at the npm release gate.
+**Release status:** The public wizard requires an [application-neutral immediately.run connection](specs/installation-and-viewer.md#local-companion-boundary), an installer release and a published viewer archive. The earlier [production pilot](docs/setup.md#production-pilot) used a Vitrina-specific host change and is not the public installation path. The current npm package (`0.1.4`) does not have `install`.
 
 1. **Prepare the Storage Box.** Enable HTTPS access to the library and configure SSH/rsync write access to the same directory ([Hetzner access guide](https://docs.hetzner.com/storage/storage-box/access/access-overview/)). Have the HTTPS URL and an SSH alias ready. On your computer, use Node.js 22+, npm, Git, rsync, and Chrome.
-2. **Create a local instance.** Once the installer is released, run the following from the parent of a new or empty project directory. Keep the terminal running and allow the local network connection in Chrome when the wizard opens.
+2. **Create a local instance.** Once the installer is released, run the following from the parent of a new or empty project directory. Keep the terminal running, confirm the companion connection for the displayed wizard in immediately.run, and allow Chrome's local network permission.
 
    ```sh
    npx @neumark/vitrina install --directory ./my-library \
      --base-url https://YOUR-SUBACCOUNT.your-storagebox.de/
    ```
 
-   Enter the site name, keep `/vitrina/` as the app directory and `/` as the library directory if your files are at the root, and enter the tag and SHA-256 published with [`vitrina-viewer.zip`](https://github.com/neumark/vitrina/releases). Choose **Review local setup**, then **Confirm install**. This creates a local Git project.
-3. **Connect your instance.** Edit the generated, ignored `.env` locally using `.env.example` as the template. Put the HTTPS username and password there. Configure the separate write transport in `config.json` or an ignored `.vitrina/operator.json`:
+   Enter the site name, keep `/vitrina/` as the app directory and `/` as the library directory if your files are at the root, and enter the tag and SHA-256 published with [`vitrina-viewer.zip`](https://github.com/neumark/vitrina/releases). Choose **Review local setup**, then **Request install**. Review the exact changes in the terminal and type `install` there to create the local Git project.
+3. **Connect your instance.** Edit the generated, ignored `.env` locally using `.env.example` as the template. Put the HTTPS username and password there. Configure the separate write transport in an ignored `.vitrina/operator.json`:
 
    ```json
    {"storage":{"type":"rsync","remote":"storagebox:my-library","sshPort":23}}
    ```
 
-   Replace the alias and directory with your own SSH destination. It must point to the same library as the HTTPS URL. Commit the reviewed instance files, including `library/index.md` and `viewer-release.json`; keep credentials and media out of Git. In the wizard, run **Check read access** and **Check inventory transport**. An empty inventory is valid; upload a sample file first if you want to test browsing and playback.
-4. **Install the viewer.** Choose **Prepare viewer and catalog** to download and verify the pinned archive and build the local SQLite catalog. Choose **Review activation**, check the listed destinations, then **Confirm deploy**. The app entry page switches after the release files are in place.
+   To keep the transport in `config.json` instead, put the same object under `operator`. Replace the alias and directory with your own SSH destination. It must point to the same library as the HTTPS URL. Commit the reviewed instance files, including `library/index.md` and `viewer-release.json`; keep credentials and media out of Git. In the wizard, run **Check read access** and **Check inventory transport**. An empty inventory is valid; upload a sample file first if you want to test browsing and playback.
+4. **Install the viewer.** Choose **Prepare viewer and catalog** to download and verify the pinned archive and build the local SQLite catalog. Choose **Review activation**, check the listed destinations, then **Request deploy**. Check the target and exact paths in the terminal and type `deploy` there. The app entry page switches after the release files are in place.
 5. **Verify the live site.** Open `https://YOUR-SUBACCOUNT.your-storagebox.de/vitrina/index.html` (or your chosen app path) and sign in using the browser's Storage Box prompt. Check the listing at `/` and, if you uploaded a sample, open it from the viewer and try its direct link. To reopen the wizard later, run `npm run admin -- --base-url https://YOUR-SUBACCOUNT.your-storagebox.de/` from the instance directory.
 
 **Reinstalling on an emptied Storage Box?** Keep the existing instance Git repo and open it in [admin mode](docs/setup.md#reinstall-an-existing-instance) rather than scaffolding over it. Restore any media you want in the catalog before preparing the release. The backup may contain old generated app and catalog files; leave those out of the media restore.

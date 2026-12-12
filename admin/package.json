@@ -4,8 +4,30 @@
   "type": "module",
   "version": "0.1.0",
   "main": "src/entry.tsx",
-  "immediately.run": { "render": "app" },
+  "immediately.run": {
+    "render": "app",
+    "requests": {
+      "companion:invoke": {
+        "methods": [
+          "vitrina.status",
+          "vitrina.check-sources",
+          "vitrina.check-inventory",
+          "vitrina.index-status",
+          "vitrina.refresh",
+          "vitrina.plan-install",
+          "vitrina.install",
+          "vitrina.plan-stage",
+          "vitrina.stage",
+          "vitrina.plan-deploy",
+          "vitrina.deploy",
+          "vitrina.plan-rollback",
+          "vitrina.rollback"
+        ]
+      }
+    }
+  },
   "dependencies": {
+    "@immediately-run/sdk": "0.99.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   }
