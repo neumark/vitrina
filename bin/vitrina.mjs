@@ -7,12 +7,13 @@ import { generateMetadata } from '../src/metadata.mjs';
 import { planUpload, applyUpload } from '../src/upload.mjs';
 import { buildIndex } from '../src/indexer.mjs';
 import { deploy, rollback } from '../src/deploy.mjs';
+import { prepareViewer } from '../src/viewer-release.mjs';
 const [command, ...args] = process.argv.slice(2),
   options = { tags: [] };
 try {
   if (args.includes('--help') || command === 'help') {
     console.log("Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload|index|deploy|rollback> --config config.json [--base-url URL] [--operator-config PATH for operator commands]\nmetadata: --file PATH [--message TEXT] [--title TITLE] [--summary TEXT] [--tag TAG]... [--transcript PATH] [--analyze|--no-agent] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply]. Dry run by default; --apply transfers media and stages local OKF, not remote metadata.\nindex: [--out dist/data] [--dry-run]. Inventories physical storage and builds local release assets only.\ndeploy: [--out dist] [--app-path /vitrina/] [--apply] [--activate]. Dry run by default; --apply stages immutable assets, and --apply --activate also switches the live entry point last.\nrollback: --app-id HEX24 [--apply]. Verifies a retained release before explicitly switching the live entry back.\nOperator commands read ignored .vitrina/operator.json when present, or an explicit --operator-config file. Review metadata before publishing; --transcript does not transcribe video.");
-    console.log("index --committed-okf: read from the committed library tree and record the commit, tree and scan time in SQLite.");
+    console.log("index --committed-okf: read from the committed library tree and record the commit, tree and scan time in SQLite.\nprepare-viewer --config config.json --out NEW_DIR: stage the checksum-pinned viewer archive without compiling.");
     process.exit(0);
   }
   for (let i = 0; i < args.length; i++) {
@@ -37,11 +38,15 @@ try {
       throw new Error("Invalid arguments");
     options[args[i].slice(2)] = args[++i];
   }
-  if (!["check", "doctor", "snapshot", "bake", "build", "metadata", "upload", "index", "deploy", "rollback"].includes(command)) {
+  if (!["check", "doctor", "snapshot", "bake", "build", "prepare-viewer", "metadata", "upload", "index", "deploy", "rollback"].includes(command)) {
     console.log(
       "Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload|index|deploy|rollback> --config config.json\nmetadata: --file PATH [--message TEXT] [--tag TAG]... [--transcript PATH] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply] (media and local OKF staging)\nindex: [--out dist/data] [--dry-run] (local release)\ndeploy: [--out dist] [--app-path /vitrina/] [--apply] [--activate] (stage immutable assets; activation requires explicit flags)\nrollback: --app-id HEX24 [--apply] (verified previous entry)",
     );
     process.exitCode = command && command !== 'help' ? 1 : 0;
+  } else if (command === 'prepare-viewer') {
+    if (Object.keys(options).some(key => !['config', 'out', 'tags'].includes(key)) || options.tags.length)
+      throw new Error('prepare-viewer accepts only --config and --out');
+    console.log(JSON.stringify({ ok: true, ...(await prepareViewer({ configPath: options.config, out: options.out })) }));
   } else if (command === 'build') {
     if (options.source || options.env || options['public-url'] || options.allowDegraded || options.file || options.tags.length || options.analyze || options['operator-config'])
       throw new Error('Unsupported build option');

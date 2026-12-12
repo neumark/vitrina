@@ -11,10 +11,10 @@ import { loadOperatorConfig } from './operator.mjs';
 import { planOKF, applyOKF } from './okf-publisher.mjs';
 import { readCommittedOKF } from './committed-okf.mjs';
 import pointerSchema from '../schemas/catalog-pointer.schema.json' with { type: 'json' };
+import { viewerSchemas as schemas, viewerFiles } from './viewer-assets.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
-const schemas = ['catalog-pointer', 'catalog', 'config', 'descriptions', 'directory', 'metadata', 'snapshot'].map(name => `schemas/${name}.schema.json`);
 function verifyIndexMetadata(db, hash, okf) {
   const get = db.prepare('SELECT value FROM meta WHERE key=?');
   if (get.get('catalog_hash')?.value !== hash) throw new Error('Full-text database does not match catalog');
@@ -83,7 +83,7 @@ export async function planDeploy(configPath = 'config.json', distPath = 'dist', 
     ...(pointer.okf ? { okf: pointer.okf } : {}),
   }, null, 2) + '\n');
   data.push({ name: `releases/${dataId}/current.json`, file: null, bytes: pinnedPointer, digest: sha(pinnedPointer) });
-  const appNames = ['app.js', 'fulltext-worker.js', 'sqlite3.wasm', 'sqlite3.LICENSE.md', 'style.css', 'favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png', 'config.json', ...schemas];
+  const appNames = [...viewerFiles, 'config.json', ...schemas];
   if (typeof config.metadataSchema === 'string' && !/^[a-z][a-z0-9+.-]*:/i.test(config.metadataSchema)) appNames.push(safePath(config.metadataSchema));
   appNames.push('index.html');
   const app = [];
@@ -285,7 +285,7 @@ export async function rollback(configPath, appId, options = {}) {
       finally { db.close(); }
     } finally { await rm(work, { recursive: true, force: true }); }
   }
-  const appAssets = ['app.js', 'fulltext-worker.js', 'sqlite3.wasm', 'sqlite3.LICENSE.md', 'style.css', 'favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png', 'config.json', ...schemas];
+  const appAssets = [...viewerFiles, 'config.json', ...schemas];
   if (typeof targetConfig.metadataSchema === 'string' && !/^[a-z][a-z0-9+.-]*:/i.test(targetConfig.metadataSchema)) appAssets.push(safePath(targetConfig.metadataSchema));
   appAssets.push('index.html');
   const appHash = createHash('sha256');

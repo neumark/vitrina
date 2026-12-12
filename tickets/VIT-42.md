@@ -1,8 +1,10 @@
 ---
 id: VIT-42
 title: VIT-42 — Prepare a verified viewer archive for Storage Box deployment
-status: available
+status: done
 depends_on: []
+assignee: Peter Neumark
+updated: 2026-12-12
 ---
 
 **Depends on:** none.
@@ -17,9 +19,13 @@ Support a pinned GitHub viewer release, checksum and version validation, bounded
 
 ### Exit criteria
 
-- [ ] Synthetic archive deploy and rollback work with the packed CLI without a build; invalid bytes, incompatible formats and unexpected entries are refused.
-- [ ] HTTPS viewer loads worker and WASM from the same origin.
+- [x] Synthetic archive deploy and rollback work with the packed CLI without a build; invalid bytes, incompatible formats and unexpected entries are refused.
+- [x] HTTPS viewer loads worker and WASM from the same origin.
 
 ## Status
 
 _filed 2026-12-12._
+
+_2026-12-12: claimed by Peter Neumark._
+
+_2026-12-12: done._

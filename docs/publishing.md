@@ -19,3 +19,9 @@ The workflow file and npm account-side trust record are both required. Creating 
 The first successful trusted publish was [`v0.1.4`](https://github.com/neumark/vitrina/actions/runs/48853228008). Its published npm metadata carries GitHub Actions provenance; see the [verification record](verification.md#first-successful-github-oidc-release--2026-12-11). No persistent npm publish token is configured in this workflow.
 
 Before spending a new immutable release version on browser-gate changes, run the manual, **verification-only** [Ubuntu browser workflow](../.github/workflows/verify-browser.yml) on `main`. It requests only `contents: read`, installs Chromium on Ubuntu 24.04, runs `npm run check` and `npm run test:browser`, and has no publish step or OIDC permission.
+
+## Viewer archive
+
+On the reviewed release commit, run `node scripts/package-viewer.mjs /path/to/vitrina-viewer.zip` (requires `zip` for the release builder only). It compiles the browser assets and prints a `{ "tag": ..., "sha256": ... }` pin. Attach `vitrina-viewer.zip` and publish its checksum with the GitHub Release for that exact tag. Administrators record the reviewed pin in their instance's `viewer-release.json`.
+
+Run `vitrina prepare-viewer --out dist` in the instance, with `dist` a new, ignored directory. This downloads and verifies the archive, materializes a browser-safe config and needs no frontend build. Then run `vitrina index --committed-okf --out dist/data` and the normal deploy preview and activation commands. Serving the staged release does not access GitHub. An existing output directory is refused; use a new staging directory for a new viewer preparation.
