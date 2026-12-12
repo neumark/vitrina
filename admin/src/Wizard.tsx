@@ -30,16 +30,21 @@ export function Wizard({ request }: { request: Request }) {
   function perform(action: string) {
     return run(async () => setResult(await ask<Record<string, unknown>>(action)));
   }
+  function reviewForm(form: HTMLFormElement | null, action: string) {
+    if (!busy && form?.reportValidity()) void plan(action, Object.fromEntries(new FormData(form)));
+  }
+  function reviewOnEnter(event: React.KeyboardEvent<HTMLFormElement>, action: string) {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return;
+    event.preventDefault();
+    reviewForm(event.currentTarget, action);
+  }
 
   return <main>
     <h1>{status?.mode === 'install' ? 'Install Vitrina' : 'Vitrina administration'}</h1>
     {error && <p role="alert">{error}</p>}
     {!status && <p>Start the pinned Vitrina CLI and allow the browser to connect to the local service. <button disabled={busy} onClick={() => void load()}>Retry connection</button></p>}
     {status && <p>Local project: <code>{status.root}</code></p>}
-    {status?.mode === 'install' && <form onSubmit={event => {
-      event.preventDefault();
-      void plan('install', Object.fromEntries(new FormData(event.currentTarget)));
-    }}>
+    {status?.mode === 'install' && <form onSubmit={event => event.preventDefault()} onKeyDown={event => reviewOnEnter(event, 'install')}>
       <fieldset disabled={busy}>
         <legend>Configure the new library</legend>
         <p><label>Site name <input name="name" required maxLength={200} /></label></p>
@@ -48,7 +53,7 @@ export function Wizard({ request }: { request: Request }) {
         <p><label>Accent color (optional) <input name="accent" placeholder="#2459b8" /></label></p>
         <p><label>Viewer GitHub release tag <input name="viewerTag" placeholder="v1.0.0" required /></label></p>
         <p><label>Viewer archive SHA-256 <input name="viewerSha256" minLength={64} maxLength={64} required /></label></p>
-        <button type="submit">Review local setup</button>
+        <button type="button" onClick={event => reviewForm(event.currentTarget.form, 'install')}>Review local setup</button>
       </fieldset>
     </form>}
     {status?.mode === 'admin' && <section>
@@ -61,12 +66,9 @@ export function Wizard({ request }: { request: Request }) {
       <p><button disabled={busy} onClick={() => void perform('refresh')}>Prepare viewer and catalog</button>{' '}
         <button disabled={busy} onClick={() => void plan('stage')}>Review staging</button>{' '}
         <button disabled={busy} onClick={() => void plan('deploy')}>Review activation</button></p>
-      <form onSubmit={event => {
-        event.preventDefault();
-        void plan('rollback', Object.fromEntries(new FormData(event.currentTarget)));
-      }}>
+      <form onSubmit={event => event.preventDefault()} onKeyDown={event => reviewOnEnter(event, 'rollback')}>
         <label>Retained app release ID <input name="appId" required pattern="[a-f0-9]{24}" /></label>{' '}
-        <button disabled={busy} type="submit">Review rollback</button>
+        <button disabled={busy} type="button" onClick={event => reviewForm(event.currentTarget.form, 'rollback')}>Review rollback</button>
       </form>
     </section>}
     {review && <section aria-label="Review plan">
