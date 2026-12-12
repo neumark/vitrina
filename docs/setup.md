@@ -30,6 +30,12 @@ The public `npx` install is waiting for an [application-neutral companion connec
 
 Keep the terminal open and the printed connection link private. A browser request for install, staging, activation or rollback only starts a confirmation in that terminal. Check the project or storage target and the plan there before accepting it.
 
+## Test against the immediately.run local stack
+
+Use the running stack at `https://local.immediately.run/`. From the `immediately-run-site-main` checkout, run `npm run prepare:companion-local` to serve the current mediator and runner from the local sandbox's `dist-dev`. From Vitrina, run `npm ci` and then `node scripts/admin-local-check.mjs`. The smoke test uses system Chrome and the actual local host, sandbox, mediator and CLI. It serves the pinned Git object responses from Vitrina's current local commit, so the source does not have to be pushed. Add `--create` to confirm and create a disposable Git instance through a real CLI terminal (requires Python 3).
+
+For a Vitrina bundle commit already readable on GitHub, use `node bin/vitrina.mjs install --origin https://local.immediately.run --bundle-ref COMMIT --directory NEW_DIR`. Use a reviewed local tarball with `--package ARCHIVE` if the version being tested is not yet on npm.
+
 ## Headless installer
 
 The headless workflow is available in the checkout:

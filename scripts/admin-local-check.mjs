@@ -2,13 +2,15 @@
 // object reads from this checkout so a local revision does not need publishing.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtemp, mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { chromium } from 'playwright';
 
 const git = (...args) => execFileSync('git', args);
-const revision = process.argv[2] || git('rev-parse', 'HEAD').toString().trim();
+const args = process.argv.slice(2);
+const create = args.includes('--create');
+const revision = args.find(arg => arg !== '--create') || git('rev-parse', 'HEAD').toString().trim();
 assert.match(revision, /^[a-f0-9]{40}$/);
 const headTree = git('rev-parse', `${revision}^{tree}`).toString().trim();
 const tree = git('ls-tree', '-r', '-t', '-l', '-z', revision).toString().split('\0').filter(Boolean).map(row => {
@@ -27,9 +29,41 @@ try {
   const shim = join(temp, 'bin');
   await mkdir(shim);
   await writeFile(join(shim, process.platform === 'darwin' ? 'open' : 'xdg-open'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
-  cli = spawn(process.execPath, [
-    'bin/vitrina.mjs', 'install', '--origin', host, '--directory', instance, '--bundle-ref', revision,
-  ], { env: { ...process.env, PATH: shim + ':' + process.env.PATH }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const command = [process.execPath,
+    'bin/vitrina.mjs', 'install', '--origin', `${host}/`, '--directory', instance, '--bundle-ref', revision,
+  ];
+  if (create) {
+    const [archive] = JSON.parse(execFileSync('npm', ['pack', '--json', '--pack-destination', temp], { encoding: 'utf8' }));
+    command.push('--package', join(temp, archive.filename));
+  }
+  // The actual CLI requires a TTY for its service-owned confirmation. For the
+  // optional disposable install, give it one and forward the test's input.
+  const terminal = `
+import errno, os, pty, select, sys
+pid, tty = pty.fork()
+if pid == 0:
+    os.execv(sys.argv[1], sys.argv[1:])
+inputs = [tty, 0]
+while True:
+    ready, _, _ = select.select(inputs, [], [])
+    for fd in ready:
+        try:
+            data = os.read(fd, 8192)
+        except OSError as error:
+            if error.errno != errno.EIO:
+                raise
+            data = b""
+        if not data:
+            if fd == tty:
+                _, status = os.waitpid(pid, 0)
+                sys.exit(os.waitstatus_to_exitcode(status))
+            inputs.remove(fd)
+        else:
+            os.write(1 if fd == tty else tty, data)
+`;
+  cli = spawn(create ? 'python3' : command[0], create ? ['-u', '-c', terminal, ...command] : command.slice(1), {
+    env: { ...process.env, PATH: shim + ':' + process.env.PATH }, stdio: [create ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+  });
   const link = await new Promise((resolve, reject) => {
     let stdout = '';
     const timer = setTimeout(() => reject(new Error('CLI did not print a local launch URL')), 10_000);
@@ -37,7 +71,7 @@ try {
     cli.once('exit', () => { clearTimeout(timer); reject(new Error('CLI exited before opening the wizard')); });
     cli.stdout.on('data', chunk => {
       stdout += chunk;
-      const match = stdout.match(/https:\/\/local\.immediately\.run\/[^\s]+\n/);
+      const match = stdout.match(/https:\/\/local\.immediately\.run\/\S+\r?\n/);
       if (match) { clearTimeout(timer); resolve(match[0].trim()); }
     });
   });
@@ -103,9 +137,36 @@ try {
     await wizard.getByRole('heading', { name: 'Review install' }).waitFor();
     await wizard.getByText('viewer-release.json', { exact: true }).waitFor();
     await assert.rejects(stat(instance), { code: 'ENOENT' });
+    assert.equal(posts, 4, 'describe, attach, status and plan; catalog is host-local');
+    if (create) {
+      const approval = new Promise((resolve, reject) => {
+        let output = '';
+        const timer = setTimeout(() => {
+          cli.stdout.off('data', onOutput);
+          reject(new Error('CLI did not ask for terminal confirmation'));
+        }, 10_000);
+        const onOutput = chunk => {
+          output = (output + chunk).slice(-4096);
+          if (!output.includes('Type install to approve')) return;
+          cli.stdout.off('data', onOutput);
+          clearTimeout(timer);
+          resolve();
+        };
+        cli.stdout.on('data', onOutput);
+      });
+      await wizard.getByRole('button', { name: 'Request install' }).click();
+      await approval;
+      await assert.rejects(stat(instance), { code: 'ENOENT' });
+      cli.stdin.write('install\n');
+      await wizard.getByRole('heading', { name: 'Synthetic local companion' }).waitFor({ timeout: 100_000 });
+      assert.equal((await stat(join(instance, '.env'))).mode & 0o777, 0o600);
+      const top = execFileSync('git', ['-C', instance, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
+      assert.equal(await realpath(top), await realpath(instance));
+    }
     await page.getByRole('button', { name: 'Disconnect' }).click();
     await wizard.getByRole('heading', { name: 'Install Vitrina' }).waitFor({ state: 'detached' });
-    console.log(`Chrome ${browser.version()}: local host compiled and ran the pinned Vitrina wizard, attached the real CLI and read the install plan.`);
+    console.log(`Chrome ${browser.version()}: local host compiled and ran the pinned Vitrina wizard, attached the real CLI and ${
+      create ? 'created the disposable instance after terminal approval' : 'read the install plan'}.`);
   } catch (error) {
     const reason = await page.getByRole('alert').first().textContent({ timeout: 1000 }).catch(() => undefined);
     const detail = [reason, ...errors, error.message].filter(Boolean).join('\n').replaceAll(launch.secret, '[launch secret]');
@@ -113,6 +174,10 @@ try {
   }
 } finally {
   await browser?.close();
-  cli?.kill();
+  if (cli && cli.exitCode === null && cli.signalCode === null) {
+    const exited = new Promise(resolve => cli.once('exit', resolve));
+    cli.kill();
+    await exited;
+  }
   await rm(temp, { recursive: true, force: true });
 }

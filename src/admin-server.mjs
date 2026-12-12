@@ -46,7 +46,8 @@ export async function startAdminServer({
 } = {}) {
   if (!['install', 'admin'].includes(mode)) throw new Error('Invalid admin mode');
   if (!revisionPattern.test(revision || '')) throw new Error('An exact Vitrina bundle commit is required');
-  if (host !== productionHost && host !== localHost) throw new Error('Use https://immediately.run or https://local.immediately.run');
+  const launchHost = host.replace(/\/$/, '');
+  if (launchHost !== productionHost && launchHost !== localHost) throw new Error('Use https://immediately.run or https://local.immediately.run');
   const root = resolve(directory), configPath = join(root, 'config.json'), dist = join(root, 'dist');
   let proposal, currentMode = mode;
   const review = (operation, input, { review: digest, target, ...plan }) => {
@@ -129,7 +130,7 @@ export async function startAdminServer({
   const session = await listenCompanion({
     stage: { provider: 'github', repository, commit: revision, bundlePath },
     descriptor: { schemaVersion: 1, methods },
-    mediator: host === localHost ? 'https://sandbox.local.immediately.run' : undefined,
+    mediator: launchHost === localHost ? 'https://sandbox.local.immediately.run' : undefined,
     validateParams: (method, params) => validators.get(method).params(params),
     async invoke(method, params, signal) {
       try {
@@ -144,7 +145,7 @@ export async function startAdminServer({
     },
     onClose: () => { proposal = undefined; },
   });
-  return { ...session, host };
+  return { ...session, host: launchHost };
 }
 
 export async function resolveAdminRevision(version, fetcher = fetch) {
