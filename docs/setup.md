@@ -16,7 +16,9 @@ For a Git-owned `library/`, use `vitrina index --committed-okf` to index the com
 
 ## Developer installer
 
-The immediately.run admin bundle and loopback CLI are under implementation; see [VIT-45](../tickets/VIT-45.md) for the production connection gate. The headless workflow is available in this checkout:
+The immediately.run admin bundle and loopback CLI are available as a pinned production pilot; see [VIT-45](../tickets/VIT-45.md) for the rollout and verification. A development CLI can open the approved wizard with `--bundle-ref` and the full commit from the rollout. For an existing installation, invoke `vitrina admin --directory PATH --bundle-ref COMMIT --read-only`; supply the authorized Storage Box `--base-url` to check a host-neutral configuration. The published npm package is still 0.1.4.
+
+The headless workflow is available in this checkout:
 
 1. Write a local settings JSON object with `config` (the installation config) and `viewer` (the exact `{ "tag": ..., "sha256": ... }` pin from the reviewed GitHub Release).
 2. `vitrina init --directory my-library --settings settings.json` previews the scaffold. Add `--apply` to create the project. During development, `--package /path/to/packed-vitrina.tgz` explicitly selects a local npm pack; do not use that machine-specific dependency for a portable install.
