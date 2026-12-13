@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { checkConfig, validate } from './core.mjs';
 import { catalogFingerprint } from './suggestions.mjs';
 import { loadOperatorConfig } from './operator.mjs';
+import { webdavTransport } from './webdav.mjs';
 import { planOKF, applyOKF } from './okf-publisher.mjs';
 import { readCommittedOKF } from './committed-okf.mjs';
 import pointerSchema from '../schemas/catalog-pointer.schema.json' with { type: 'json' };
@@ -147,7 +148,8 @@ function run(command, args) {
   });
 }
 
-export function deployTransport(storage) {
+export function deployTransport(storage, instance) {
+  if (storage.type === 'webdav') return webdavTransport(storage, instance);
   if (storage.type === 'local') {
     const root = resolve(storage.root);
     async function safeDirectory(path) {
@@ -226,7 +228,8 @@ export class ChangedReleaseReview extends Error {}
 export async function deploy(configPath, distPath, options = {}) {
   if (options.apply && options.requireReview && !options.expectedReview)
     throw new Error('Review the deployment plan and supply its --review digest before applying');
-  const plan = await planDeploy(configPath, distPath, options), remote = options.remote || deployTransport(plan.storage);
+  const instance = dirname(resolve(configPath));
+  const plan = await planDeploy(configPath, distPath, options), remote = options.remote || await deployTransport(plan.storage, instance);
   if (options.activate && !plan.hostNeutral) throw new Error('Live activation requires host-neutral site.basePath');
   if (options.activate && options.appPath && options.appPath !== plan.configuredBase) throw new Error('Live activation path differs from site.basePath');
   const changes = [];
@@ -237,7 +240,6 @@ export async function deploy(configPath, distPath, options = {}) {
   }
   const previous = options.activate ? await remote.read(plan.entryPoint) : undefined;
   const previousAppId = previous && /releases\/([a-f0-9]{24})\/index\.html/.exec(Buffer.from(previous).toString('utf8'))?.[1] || null;
-  const instance = dirname(resolve(configPath));
   const committed = options.activate && plan.okf ? readCommittedOKF(instance, plan.okf) : undefined;
   const okf = options.activate ? await planOKF(instance, remote, options.okfNames, committed) : null;
   const review = sha(JSON.stringify({
@@ -294,7 +296,7 @@ export async function rollback(configPath, appId, options = {}) {
   const prefix = base.replace(/\/$/, ''), entryPoint = `${prefix}/index.html`;
   const target = config.operator.storage.type === 'local'
     ? { ...config.operator.storage, root: resolve(root, config.operator.storage.root) } : config.operator.storage;
-  const remote = options.remote || deployTransport(target);
+  const remote = options.remote || await deployTransport(target, root);
   const appBase = `${prefix}/releases/${appId}`;
   const readRequired = async path => {
     const bytes = await remote.read(path);

@@ -14,6 +14,16 @@ The CLI does not configure Hetzner accounts. For the manual workflow above, use 
 
 For a Git-owned `library/`, use `vitrina index --committed-okf` to index the committed Markdown rather than the worktree. The receipt and SQLite index identify that commit, its OKF tree and the time of the storage scan. Commit reviewed OKF edits before running it. Activation rejects a release if the committed OKF tree has advanced since indexing; unrelated commits do not block it.
 
+## Storage Box WebDAV
+
+With the checkout CLI (use `npm pack` and `init --package` for 0.2.0 development installs), enable WebDAV and directory listings on the scoped account. Set the username and password in the instance's ignored `.env`. Put the following in the ignored `.vitrina/operator.json`, using the full HTTPS library directory, including its trailing slash:
+
+```json
+{"storage":{"type":"webdav","url":"https://YOUR-SUBACCOUNT.your-storagebox.de/"}}
+```
+
+The hostname must match the account in `.env`. Use the same library path in `config.json` and the same origin for `--base-url`. Inventory uses the authenticated Apache listings. Upload, deployment and rollback use HTTPS WebDAV, without SSH configuration. Media is verified before a no-overwrite MOVE. For a first install, commit the scaffold including `library/index.md`, then refresh and review activation as below.
+
 ## Reinstall an existing instance
 
 Use the existing instance Git repository and preserve its configuration, library paths, metadata schema and `library/` Markdown. Install an exact released CLI version that includes the wizard. For a legacy instance without `viewer-release.json`, record the exact `{ "tag": ..., "sha256": ... }` published with the reviewed viewer archive.

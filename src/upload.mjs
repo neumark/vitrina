@@ -10,6 +10,7 @@ import { marked } from 'marked';
 import { key } from './core.mjs';
 import { eligible, frontmatter, parseHTML } from './sources.mjs';
 import { loadOperatorConfig } from './operator.mjs';
+import { webdavTransport } from './webdav.mjs';
 
 async function fileHash(path) {
   const hash = createHash('sha256');
@@ -146,6 +147,9 @@ async function transfer(plan) {
       await link(temporary, target); // Atomic no-overwrite publication; fail if the transport cannot hard-link.
       if (await fileHash(target) !== hash) throw new Error('Published media differs');
     } finally { await unlink(temporary); }
+  } else if (storage.type === 'webdav') {
+    const remote = await webdavTransport(storage, dirname(plan.notesRoot));
+    await remote.upload(plan.path, plan.source, await fileHash(plan.source));
   } else {
     const [host, remoteBase] = storage.remote.split(':');
     if (!host || !remoteBase || /[\s'"`$\\]/.test(host) || !remoteBase.startsWith('/') && !/^[\w-]/.test(remoteBase))

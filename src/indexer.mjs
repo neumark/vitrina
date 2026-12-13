@@ -4,7 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { readFile, readdir, lstat, realpath, mkdir, rm } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { key, urlKey, validate } from './core.mjs';
-import { eligible, parseHTML } from './sources.mjs';
+import { apache, context, eligible, parseHTML } from './sources.mjs';
+import { storageFetch } from './webdav.mjs';
 import { loadCatalog } from './catalog.mjs';
 import { buildFolders } from './browse.mjs';
 import { buildSuggestions, catalogFingerprint } from './suggestions.mjs';
@@ -48,7 +49,11 @@ export async function physicalInventory(config, instanceRoot) {
   if (!storage) throw new Error('operator.storage is required for physical inventory');
   let paths;
   if (storage.type === 'rsync') paths = await rsyncList(storage.remote, storage.sshPort);
-  else {
+  else if (storage.type === 'webdav') {
+    const fetcher = await storageFetch(storage, instanceRoot);
+    const ctx = context({ ...config, libraryUrl: storage.url }, storage.url, fetcher);
+    paths = (await apache({ id: 'storage', url: storage.url }, ctx)).files;
+  } else {
     const root = resolve(instanceRoot, storage.root), info = await lstat(root);
     if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Unsafe local inventory root');
     paths = [];
