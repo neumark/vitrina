@@ -16,7 +16,7 @@ For a Git-owned `library/`, use `vitrina index --committed-okf` to index the com
 
 ## Storage Box WebDAV
 
-With the checkout CLI (use `npm pack` and `init --package` for 0.2.0 development installs), enable WebDAV and directory listings on the scoped account. Set the username and password in the instance's ignored `.env`. Put the following in the ignored `.vitrina/operator.json`, using the full HTTPS library directory, including its trailing slash:
+Use CLI 0.3.0 or later and enable WebDAV and directory listings on the scoped account. Set the username and password in the instance's ignored `.env`. Put the following in the ignored `.vitrina/operator.json`, using the full HTTPS library directory, including its trailing slash:
 
 ```json
 {"storage":{"type":"webdav","url":"https://YOUR-SUBACCOUNT.your-storagebox.de/"}}
@@ -48,7 +48,7 @@ For a Vitrina bundle commit already readable on GitHub, use `node bin/vitrina.mj
 
 ## Headless installer
 
-The headless workflow is available in the checkout:
+The [quickstart](../README.md#quickstart-install-on-hetzner-storage-box) uses the published CLI:
 
 1. Write a local settings JSON object with `config` (the installation config) and `viewer` (the exact `{ "tag": ..., "sha256": ... }` pin from the reviewed GitHub Release).
 2. `vitrina init --directory my-library --settings settings.json` previews the scaffold. Add `--apply` to create the project. During development, `--package /path/to/packed-vitrina.tgz` explicitly selects a local npm pack; do not use that machine-specific dependency for a portable install.
