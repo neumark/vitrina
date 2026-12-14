@@ -29,6 +29,8 @@ export function context(config, configURL, fetcher = globalThis.fetch) {
     url = new URL(url, configURL).href;
     if (!["http:", "https:"].includes(new URL(url).protocol))
       throw new Error("Unsupported request protocol");
+    if (![new URL(configURL).origin, new URL(config.libraryUrl, configURL).origin].includes(new URL(url).origin))
+      throw new Error("Third-party metadata sources are not supported");
     if (!pending.has(url))
       pending.set(
         url,
@@ -41,6 +43,7 @@ export function context(config, configURL, fetcher = globalThis.fetch) {
                 signal: AbortSignal.timeout(limits.timeoutMs),
                 credentials: "same-origin",
                 cache: "no-cache",
+                redirect: "error",
               });
             } catch (e) {
               if (attempt >= limits.retries)
@@ -128,7 +131,7 @@ const mediaExt = [
 ];
 export function excluded(path, config) {
   return (
-    path.split("/").some((s) => s.startsWith(".")) ||
+    path.split("/").some((s) => s === "incoming" || s.startsWith(".")) ||
     ["/vitrina/", ...(config.exclude || [])].some(
       (p) =>
         path === p.replace(/\/$/, "") ||
@@ -276,138 +279,6 @@ export async function manifests(source, ctx, kind = "directory") {
   await visit(source.url);
   return recordsResult(source.id, unique(records, ctx.limits.records));
 }
-export function parseGviz(text) {
-  const match =
-    /^\s*(?:\/\*[\s\S]*?\*\/\s*)?google\.visualization\.Query\.setResponse\(([\s\S]*)\);?\s*$/.exec(
-      text,
-    );
-  if (!match) throw new Error("Invalid gviz response");
-  const data = JSON.parse(match[1]);
-  if (data.status !== "ok" || !data.table?.cols || !data.table?.rows)
-    throw new Error("Invalid Sheet response");
-  return data;
-}
-export function gvizBrowser(url, timeoutMs) {
-  return new Promise((resolve, reject) => {
-    const u = new URL(url);
-    if (
-      u.origin !== "https://docs.google.com" ||
-      !/^\/spreadsheets\/d\/[^/]+\/gviz\/tq$/.test(u.pathname)
-    )
-      return reject(new Error("Invalid Google endpoint"));
-    const frame = document.createElement("iframe");
-    frame.hidden = true;
-    let done = false;
-    const finish = (error, value) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      frame.remove();
-      error ? reject(error) : resolve(value);
-    };
-    const timer = setTimeout(
-      () => finish(new Error("Sheet timeout")),
-      timeoutMs,
-    );
-    frame.onload = () => {
-      const win = frame.contentWindow;
-      win.google = {
-        visualization: {
-          Query: {
-            setResponse: (data) => {
-              if (data.status !== "ok")
-                finish(new Error("Sheet response error"));
-              else finish(null, data);
-            },
-          },
-        },
-      };
-      const script = win.document.createElement("script");
-      script.onerror = () => finish(new Error("Sheet request failed"));
-      script.src = url;
-      win.document.body.append(script);
-    };
-    document.body.append(frame);
-  });
-}
-function convert(cell, type, separator = ",") {
-  if (type === "string") return String(cell);
-  if (type === "number") {
-    const n = Number(cell);
-    if (!Number.isFinite(n)) throw new Error("Invalid number");
-    return n;
-  }
-  if (type === "boolean") {
-    if (cell === true || cell === "true") return true;
-    if (cell === false || cell === "false") return false;
-    throw new Error("Invalid boolean");
-  }
-  if (type === "list")
-    return Array.isArray(cell)
-      ? cell
-      : String(cell)
-          .split(separator)
-          .map((s) => s.trim())
-          .filter(Boolean);
-  if (type === "json") return JSON.parse(String(cell));
-  if (type === "date") {
-    const m = /^Date\((\d+),(\d+),(\d+)(?:,.*)?\)$/.exec(String(cell));
-    return m
-      ? `${m[1]}-${String(+m[2] + 1).padStart(2, "0")}-${m[3].padStart(2, "0")}`
-      : String(cell);
-  }
-  return cell;
-}
-export function sheetRows(data, source) {
-  if (data.status !== "ok" || !Array.isArray(data.table?.rows))
-    throw new Error("Invalid Sheet data");
-  const labels = data.table.cols.map((c) => c.label),
-    keyCol = labels.indexOf(source.keyColumn || "filename");
-  if (keyCol < 0) throw new Error("Sheet key column missing");
-  const records = [],
-    diagnostics = [];
-  for (const [i, row] of data.table.rows.entries()) {
-    const v = row.c?.[keyCol]?.v;
-    if (v === null || v === undefined || v === "") continue;
-    if (!String(v).startsWith("/") && !source.relativeKeys)
-      throw new Error(`Sheet row ${i + 2}: full path required`);
-    const path = key(String(v)),
-      metadata = {};
-    for (const [column, mapping] of Object.entries(source.columns || {})) {
-      const ix = labels.indexOf(column),
-        cell = row.c?.[ix];
-      if (!cell || cell.v == null) continue;
-      try {
-        Object.defineProperty(metadata, mapping.field, {
-          value: convert(cell.v, mapping.type, mapping.separator),
-          enumerable: true,
-          configurable: true,
-          writable: true,
-        });
-      } catch {
-        diagnostics.push(`Sheet row ${i + 2}: invalid ${column}`);
-      }
-    }
-    records.push({ path, metadata });
-  }
-  return { records, diagnostics };
-}
-async function sheet(source, ctx) {
-  const url = new URL(
-    `https://docs.google.com/spreadsheets/d/${encodeURIComponent(source.sheetId)}/gviz/tq`,
-  );
-  url.searchParams.set("tqx", "out:json");
-  if (source.tabId) url.searchParams.set("gid", source.tabId);
-  url.searchParams.set("headers", String(source.headerRow || 1));
-  const data =
-    typeof document === "undefined"
-      ? parseGviz(await ctx.request(url.href))
-      : await gvizBrowser(url.href, ctx.limits.timeoutMs);
-  const parsed = sheetRows(data, source);
-  return recordsResult(source.id, unique(parsed.records, ctx.limits.records), {
-    diagnostics: parsed.diagnostics,
-  });
-}
 export async function okf(source, ctx) {
   const seen = new Set(),
     active = new Set(),
@@ -451,7 +322,7 @@ export async function okf(source, ctx) {
       } catch {
         continue;
       }
-      if (u.hash || u.search) continue;
+      if (u.hash || u.search || excluded(p,ctx.config)) continue;
       if (u.pathname.endsWith("/") || u.pathname.endsWith("/index.md")) {
         await visit(
           u.pathname.endsWith("/") ? new URL("index.md", u).href : u.href,
@@ -537,7 +408,7 @@ export async function loadDirectory(source, ctx) {
       ),
     };
   }
-  const adapters = { apache, sheet, json: manifests, okf };
+  const adapters = { apache, json: manifests, okf };
   if (!adapters[source.type])
     throw new Error(`Invalid directory adapter ${source.type}`);
   const result = await adapters[source.type](source, ctx);

@@ -97,55 +97,6 @@ export async function descriptionRecords(source, ctx) {
   }
   if (source.type === "description-json")
     return (await manifests(source, ctx, "descriptions")).records;
-  if (source.type === "docs") {
-    const url = ctx.url(source.url);
-    const doc = parseHTML(await ctx.request(url));
-    const container = doc.querySelector(".doc-content");
-    if (!container) throw new Error("Published Doc content missing");
-    const level = source.headingLevel || 2,
-      records = [],
-      seen = new Set();
-    const firstTab = container.querySelector("p[id]");
-    const tabClasses = firstTab ? [...firstTab.classList] : [];
-    const isTab = (node) =>
-      node.tagName === "P" &&
-      node.hasAttribute("id") &&
-      tabClasses.length &&
-      tabClasses.every((c) => node.classList.contains(c));
-    let currentTab = null,
-      matchedTab = !source.tabName,
-      record = null;
-    for (const node of container.children) {
-      if (isTab(node)) {
-        currentTab = node.textContent.trim();
-        if (currentTab === source.tabName) matchedTab = true;
-        record = null;
-        continue;
-      }
-      if (source.tabName && currentTab !== source.tabName) continue;
-      if (
-        /^H[1-6]$/.test(node.tagName) &&
-        Number(node.tagName.slice(1)) <= level
-      ) {
-        record = null;
-        if (node.tagName !== `H${level}`) continue;
-        let path;
-        try {
-          const title = node.textContent.trim();
-          if (!title.startsWith("/") && !source.relativeKeys) continue;
-          path = key(title);
-        } catch {
-          continue;
-        }
-        if (seen.has(path)) throw new Error(`Duplicate Doc section ${path}`);
-        seen.add(path);
-        record = { path, format: "html", content: "", url };
-        records.push(record);
-      } else if (record) record.content += node.outerHTML;
-    }
-    if (!matchedTab) throw new Error("Configured Doc tab not found");
-    return records;
-  }
   if (source.type === "okf") return (await okf(source, ctx)).descriptions;
   throw new Error(`Unsupported description source ${source.type}`);
 }

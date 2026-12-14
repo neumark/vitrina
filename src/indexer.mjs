@@ -1,7 +1,7 @@
 // Builds a complete, local release from physical inventory plus Git-owned OKF ([VIT-24](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-24.md), [VIT-41](../tickets/VIT-41.md)).
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFile, readdir, lstat, realpath, mkdir, rm } from 'node:fs/promises';
+import { readFile, readdir, lstat, mkdir, rm } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { key, urlKey, validate } from './core.mjs';
 import { apache, context, eligible, parseHTML } from './sources.mjs';
@@ -23,6 +23,7 @@ export function parseRsyncListing(output) {
     if (/^(?:total size is|sent |received )/.test(line)) continue;
     const match = /^([dl-])[rwxstST-]{9}\s+\d+\s+\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2}:\d{2}\s+(.+)$/.exec(line);
     if (!match) throw new Error('Unrecognized physical inventory listing');
+    if (match[2].split('/').includes('incoming')) continue;
     if (match[1] === 'l') throw new Error('Symlink in physical inventory');
     if (match[1] === 'd') continue;
     paths.push(key('/' + match[2]));
@@ -35,7 +36,7 @@ function rsyncList(remote, port) {
   if (extra || !/^[\w.-]+$/.test(host || '') || !/^[\w/.-]+$/.test(base || '') || base.startsWith('/') || base.split('/').some(part => part === '.' || part === '..'))
     throw new Error('Unsafe inventory remote');
   return new Promise((ok, no) => {
-    const child = spawn('rsync', ['-r', '--list-only', '-e', `ssh -o BatchMode=yes -o ConnectTimeout=8 -p ${port}`, '--', host + ':' + quote(base.replace(/\/$/, '') + '/')], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000, shell: false });
+    const child = spawn('rsync', ['-r', '--exclude=incoming/', '--list-only', '-e', `ssh -o BatchMode=yes -o ConnectTimeout=8 -p ${port}`, '--', host + ':' + quote(base.replace(/\/$/, '') + '/')], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000, shell: false });
     let output = '', stderr = '';
     child.stdout.on('data', chunk => { output += chunk; if (output.length > 10 * 1024 * 1024) child.kill(); });
     child.stderr.on('data', chunk => { stderr += chunk; });
@@ -59,6 +60,7 @@ export async function physicalInventory(config, instanceRoot) {
     paths = [];
     async function walk(directory) {
       for (const entry of await readdir(directory, { withFileTypes: true })) {
+        if (entry.name === 'incoming') continue;
         const path = join(directory, entry.name);
         if (entry.isSymbolicLink()) throw new Error('Symlink in physical inventory');
         if (entry.isDirectory()) await walk(path);
@@ -72,25 +74,15 @@ export async function physicalInventory(config, instanceRoot) {
   return files;
 }
 
-export async function buildIndex(configPath = 'config.json', out = 'dist/data', { dryRun = false, operatorConfig, committedOKF = false } = {}) {
+export async function buildIndex(configPath = 'config.json', out = 'dist/data', { dryRun = false, operatorConfig, committedOKF = true } = {}) {
   const absolute = resolve(configPath), instance = dirname(absolute);
   const { config: original } = await loadOperatorConfig(absolute, operatorConfig);
-  const committed = committedOKF ? readCommittedOKF(instance) : null;
+  // Every new release binds the published Markdown and search model ([VIT-47](../tickets/VIT-47.md)).
+  if (!committedOKF) throw new Error('Indexing requires committed OKF');
+  const committed = readCommittedOKF(instance);
   const files = await physicalInventory(original, instance);
   const inventoryScannedAt = new Date().toISOString();
-  const okf = committed && { okfCommit: committed.okfCommit, okfTree: committed.okfTree, inventoryScannedAt };
-  const library = join(instance, 'library');
-  let realLibrary;
-  if (!committed) {
-    const info = await lstat(library);
-    if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Unsafe OKF library root');
-    try {
-      await lstat(join(instance, '.git'));
-      const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard', '-z', '--', 'library'], { cwd: instance }).toString().split('\0').filter(name => name.endsWith('.md'));
-      if (untracked.length) throw new Error('Stage/review untracked OKF before indexing: ' + untracked.join(', '));
-    } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    realLibrary = await realpath(library);
-  }
+  const okf = { okfCommit: committed.okfCommit, okfTree: committed.okfTree, inventoryScannedAt };
   const metadataSchema = typeof original.metadataSchema === 'string'
     ? JSON.parse(await readFile(resolve(instance, original.metadataSchema), 'utf8'))
     : original.metadataSchema;
@@ -112,16 +104,8 @@ export async function buildIndex(configPath = 'config.json', out = 'dist/data', 
   const fetcher = async url => {
     const path = urlKey(url, origin, origin);
     if (path === '/inventory.json') return new Response(JSON.stringify(inventory));
-    if (committed) {
-      const bytes = committed.read(path);
-      return bytes === null ? new Response('missing', { status: 404 }) : new Response(bytes);
-    }
-    const local = join(library, path.slice(1));
-    try {
-      const file = await lstat(local);
-      if (!file.isFile() || file.isSymbolicLink() || !(await realpath(local)).startsWith(realLibrary + sep)) throw new Error('Unsafe local OKF source');
-      return new Response(await readFile(local));
-    } catch (error) { if (error.code === 'ENOENT') return new Response('missing', { status: 404 }); throw error; }
+    const bytes = committed.read(path);
+    return bytes === null ? new Response('missing', { status: 404 }) : new Response(bytes);
   };
   let groups = [];
   const catalog = await loadCatalog(config, origin + 'vitrina/config.json', {
@@ -152,7 +136,7 @@ export async function buildIndex(configPath = 'config.json', out = 'dist/data', 
   }
   validate('catalog', catalog);
   const hash = await catalogFingerprint(catalog, original);
-  const provenance = { ...(okf ? { ...okf, dirtyOKF: committed.dirty } : {}), ...(missingEditions.length ? { missingEditions } : {}) };
+  const provenance = { ...okf, dirtyOKF: committed.dirty, ...(missingEditions.length ? { missingEditions } : {}) };
   if (dryRun) return { dryRun: true, items: files.length, catalogHash: hash, paths: files, ...provenance };
   const output = resolve(out), id = randomUUID(), release = join(output, 'releases', id);
   const stagedConfig = join(dirname(output), 'config.json');
@@ -166,14 +150,13 @@ export async function buildIndex(configPath = 'config.json', out = 'dist/data', 
     await atomicJSON(join(release, 'suggestions.json'), await buildSuggestions(catalog, original));
     const folders = buildFolders(catalog.items);
     await atomicJSON(join(release, 'browse.json'), { version: 1, catalogHash: hash, folders: [...folders.values()].map(folder => ({ path: folder.path, name: folder.name, count: folder.count, direct: folder.direct.map(item => item.path), children: [...folder.children] })) });
-    const fullText = Boolean(original.fullText?.transcripts || okf);
-    if (fullText) await buildFulltext(catalog, original, join(release, 'fulltext.sqlite'), okf, okf ? { groups, releaseId: id } : null);
+    await buildFulltext(catalog, original, join(release, 'fulltext.sqlite'), okf, { groups, releaseId: id });
     await atomicJSON(stagedConfig, { ...publicConfig, catalogUrl });
     await atomicJSON(join(output, 'current.json'), { version: 1,
       catalogUrl: `releases/${id}/catalog.json`, suggestionsUrl: `releases/${id}/suggestions.json`, browseUrl: `releases/${id}/browse.json`,
-      ...(fullText ? { fullTextUrl: `releases/${id}/fulltext.sqlite` } : {}),
-      ...(okf ? { okf, sqlite: { releaseId: id, catalogHash: hash } } : {}),
+      fullTextUrl: `releases/${id}/fulltext.sqlite`,
+      okf, sqlite: { releaseId: id, catalogHash: hash },
     });
-    return { release: id, items: files.length, catalogHash: hash, fullText, ...provenance };
+    return { release: id, items: files.length, catalogHash: hash, fullText: true, ...provenance };
   } catch (error) { await rm(release, { recursive: true, force: true }); throw error; }
 }

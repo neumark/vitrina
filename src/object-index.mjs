@@ -49,6 +49,19 @@ function objectItem(row) {
 
 export function queryObjects(db, request, config = {}) {
   const rows = (sql, ...bind) => db.exec({ sql, bind, rowMode: 'object', returnValue: 'resultRows' });
+  // Whole-release membership and scoped typeahead ([VIT-50](../tickets/VIT-50.md), [VIT-48](../tickets/VIT-48.md)).
+  if (request.kind === 'known') {
+    if (!request.paths.length || request.paths.length > 200) throw new Error('Invalid membership page');
+    const marks = request.paths.map(() => '?').join(',');
+    return rows(`SELECT path FROM members WHERE path IN (${marks}) UNION ALL SELECT path FROM folders WHERE path IN (${marks})`,
+      ...request.paths, ...request.paths).map(row => row.path);
+  }
+  if (request.kind === 'suggest') {
+    const query = matchQuery(request.query);
+    return !query ? [] : rows(`SELECT o.* FROM object_search JOIN objects o ON o.id=object_search.rowid
+      WHERE object_search MATCH ? AND substr(o.folder,1,length(?))=? ORDER BY rank LIMIT 8`,
+      query + '*', request.folder, request.folder).map(objectItem);
+  }
   if (request.kind === 'info') return rows("SELECT key,value FROM meta WHERE key IN ('okfCommit','okfTree','inventoryScannedAt')").reduce((result, row) => ({ ...result, [row.key]: row.value }), {});
   if (request.kind === 'file' || request.kind === 'object') {
     const row = request.kind === 'file'

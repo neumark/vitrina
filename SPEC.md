@@ -7,7 +7,7 @@ x-vitrina-status: accepted
 
 # Vitrina
 
-**Proposed revision 7:** [Committed OKF, SQLite search and incoming uploads](specs/incoming.md). This amendment identifies the revision 6 rules it replaces for new releases.
+**Revision 7:** [Committed OKF, SQLite search and incoming uploads](specs/incoming.md). This amendment supersedes the historical revision 6 rules below for new releases.
 
 Revision 6 — 2026-12-12. The 1.0 [installation and viewer design](specs/installation-and-viewer.md) defines the agreed installer, viewer distribution, edition grouping and SQLite catalog. Its [adversarial review](specs/installation-and-viewer-review.md) records verification gates. The 2026-12-09 defaults still apply.
 

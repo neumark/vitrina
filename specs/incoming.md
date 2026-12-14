@@ -1,6 +1,6 @@
-# Revision 7 proposal — committed OKF, SQLite search and incoming uploads
+# Revision 7 — committed OKF, SQLite search and incoming uploads
 
-Draft, 2026-12-14. For new releases this supersedes the [product spec](../SPEC.md)
+2026-12-14. For new releases this supersedes the [product spec](../SPEC.md)
 on source composition, metadata, runtime discovery, search and upload UI, and the
 [viewer design](installation-and-viewer.md) on fallback search. Keep its edition,
 provenance and rollback contracts. This is a new contributor workflow alongside
@@ -81,7 +81,7 @@ permission, space, network and conflict errors. Never overwrite. Validate
 paths and configured limits before transferring data.
 
 Each confirmation creates `incoming/<random-batch-id>/` with the payload tree
-under `files/`. Create collections with MKCOL. Upload each file to a unique
+under `files/`. Append `.bin` to each stored payload name for inert delivery; the manifest retains its original relative path. Create collections with MKCOL. Upload each file to a unique
 temporary name with conditional PUT, then MOVE without overwrite. Write a
 versioned readiness manifest last with relative names and sizes. The worker
 must ignore partial uploads. On success refresh the pending section immediately.

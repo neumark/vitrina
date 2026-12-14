@@ -486,3 +486,20 @@ footer {
     font-size: 2rem;
   }
 }
+.upload, .pending {
+  margin-block: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.upload fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 1rem;
+  min-width: 0;
+  border: 1px solid currentColor;
+  border-radius: .6rem;
+}
+.upload label, .upload input { min-width: 0; max-width: 100%; }
+.upload ul, .pending ul { max-height: 16rem; overflow: auto; }
+.pending { border-inline-start: .25rem solid var(--accent); padding-inline: 1rem; }
+.pending summary { cursor: pointer; }

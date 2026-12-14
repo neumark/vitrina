@@ -26,10 +26,21 @@ const fulltextCatalog = {
   items: [{ path: '/welcome.wav', metadata: { title: 'A small beginning' }, provenance: {},
     description: { html: '<p>Family program.</p><h2>Transcript</h2><p>00:01 Hello family &lt;img src=x onerror=bad&gt;</p>', text: 'Family program.\n\nTranscript\n\n00:01 Hello family <img src=x onerror=window.__fulltextAttack>', source: '/welcome.wav.md' } }],
 };
-await writeFile(join(releaseDir, 'catalog.json'), JSON.stringify(fulltextCatalog));
-await writeFile(join(releaseDir, 'suggestions.json'), JSON.stringify(await buildSuggestions(fulltextCatalog, fulltextConfig)));
-await buildFulltext(fulltextCatalog, fulltextConfig, join(releaseDir, 'fulltext.sqlite'));
-await writeFile(join(data, 'current.json'), JSON.stringify({ version: 1, catalogUrl: `releases/${release}/catalog.json`, suggestionsUrl: `releases/${release}/suggestions.json`, fullTextUrl: `releases/${release}/fulltext.sqlite` }));
+async function fixture(catalog,id) {
+  const dir=join(data,'releases',id);
+  await mkdir(dir,{recursive:true});
+  const {catalogHash}=await buildSuggestions(catalog,fulltextConfig);
+  const result=await buildFulltext(catalog,fulltextConfig,join(dir,'fulltext.sqlite'),null,{groups:[],releaseId:id});
+  await writeFile(join(data,id+'.json'),JSON.stringify({ version:1, sqlite:{releaseId:id,catalogHash},fullTextUrl:`releases/${id}/fulltext.sqlite` }));
+  return result;
+}
+const demoPointer=JSON.parse(await readFile(join(data,'current.json')));
+const demo=JSON.parse(await readFile(join(data,demoPointer.catalogUrl)));
+demo.items[0].description.html+='<script>window.__vitrinaAttack=true</script><img src="x" onerror="window.__vitrinaAttack=true">';
+demo.items.push({path:'/family-events/reunion/portrait.jpg',metadata:{title:'Family portrait'}},{path:'/family-events/reunion/program.pdf',metadata:{}});
+await fixture(demo,'browse-test');
+await fixture(fulltextCatalog,release);
+await fixture({...demo, items:['Sample','Broken'].map(name=>({path:`/${name} tree.ged`,metadata:{}}))},'ged');
 const largeRelease = 'fulltext-large', largeDir = join(data, 'releases', largeRelease);
 await mkdir(largeDir, { recursive: true });
 const largeCatalog = { version: 1, builtAt: fulltextCatalog.builtAt, diagnostics: [], sources: [],
@@ -37,10 +48,7 @@ const largeCatalog = { version: 1, builtAt: fulltextCatalog.builtAt, diagnostics
     path: `/video-${i}.mp4`, metadata: { title: `Video ${i}` }, provenance: {},
     description: { html: `<p>Transcript ${i}</p>`, text: `Transcript\n\n00:01 Family memory ${i} about the gathering.`, source: `/video-${i}.mp4.md` },
   })) };
-await writeFile(join(largeDir, 'catalog.json'), JSON.stringify(largeCatalog));
-await writeFile(join(largeDir, 'suggestions.json'), JSON.stringify(await buildSuggestions(largeCatalog, fulltextConfig)));
-const largeDatabase = await buildFulltext(largeCatalog, fulltextConfig, join(largeDir, 'fulltext.sqlite'));
-await writeFile(join(data, 'large-current.json'), JSON.stringify({ version: 1, catalogUrl: `releases/${largeRelease}/catalog.json`, suggestionsUrl: `releases/${largeRelease}/suggestions.json`, fullTextUrl: `releases/${largeRelease}/fulltext.sqlite` }));
+const largeDatabase=await fixture(largeCatalog,largeRelease);
 let origin;
 const server = createServer(async (req, res) => {
   try {
@@ -75,31 +83,12 @@ const server = createServer(async (req, res) => {
       }
       res.setHeader('Content-Length', audio.length);
       res.end(audio);
-    } else if (pathname === "/descriptions.json") {
-      const descriptions = JSON.parse(await readFile(path, 'utf8'));
-      descriptions.descriptions[0].content += '\n\n<script>window.__vitrinaAttack = true</script><img src="x" onerror="window.__vitrinaAttack = true"><a href="javascript:alert(1)">Unsafe link</a>';
-      res.end(JSON.stringify(descriptions));
-    } else if (pathname === '/files.json') {
-      const manifest = JSON.parse(await readFile(path, 'utf8'));
-      manifest.files.push({ path: 'family-events/reunion/portrait.jpg', metadata: { title: 'Family portrait' } });
-      manifest.files.push({ path: 'family-events/reunion/program.pdf', metadata: {} });
-      res.end(JSON.stringify(manifest));
-    } else if (pathname === '/fulltext-config.json') {
-      res.end(JSON.stringify(fulltextConfig));
-    } else if (pathname === '/fulltext-large-config.json') {
-      res.end(JSON.stringify({ ...fulltextConfig, catalogUrl: 'data/large-current.json' }));
-    } else if (pathname === '/ged-config.json') {
-      res.end(JSON.stringify({
-        version: 1, site: { name: 'Genealogy demo', basePath: '/' }, libraryUrl: '/',
-        extensions: ['ged'], directorySources: [{ id: 'files', type: 'json', url: 'ged-files.json' }], inventory: 'files',
-      }));
-    } else if (pathname === '/ged-files.json') {
-      res.end(JSON.stringify({ version: 1, basePath: '/', files: [{ path: 'Sample tree.ged' }, { path: 'Broken tree.ged' }] }));
     } else if (pathname === '/Sample tree.ged' || pathname === '/Broken tree.ged') {
       res.setHeader('content-type', 'text/vnd.familysearch.gedcom');
       res.end(pathname === '/Sample tree.ged' ? gedcom : '<html>Login page</html>');
     } else if (pathname === "/config.json") {
       const c = JSON.parse(await readFile(path, "utf8"));
+      c.catalogUrl='data/browse-test.json';
       c.libraryUrl = '/';
       delete c.site.url;
       c.site.basePath = '/';
@@ -125,7 +114,8 @@ try {
   assert.equal(await page.locator(".card").count(), 1);
   await page.getByRole('link', { name: 'family-events' }).click();
   await page.getByRole('link', { name: /All files under this folder/ }).click();
-  await page.locator('.card').first().waitFor();
+  await page.waitForURL(/all=1/);
+  await page.locator('.card').nth(1).waitFor();
   assert.equal(await page.locator('.card').count(), 2);
   await page.getByRole('searchbox').fill('portrait');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
@@ -168,13 +158,13 @@ try {
   );
   assert.equal(await page.evaluate(() => window.__vitrinaAttack), undefined);
   assert.equal(await page.locator('.description script, .description [onerror], .description a[href^="javascript:"]').count(), 0);
-  await page.route('**/files.json', route => route.fulfill({ status: 503, body: 'offline' }));
+  await page.route('**/browse-test.json', route => route.fulfill({ status: 503, body: 'offline' }));
   await page.getByRole('button', { name: 'Refresh collection' }).click();
   await page.getByText('Showing the previous complete catalog.', { exact: false }).waitFor();
   await page.getByRole('link', { name: 'All files' }).click();
   await page.locator('.card').waitFor();
   assert.equal(await page.locator('.card').count(), 1);
-  await page.unroute('**/files.json');
+  await page.unroute('**/browse-test.json');
   await page.goto(origin.replace('127.0.0.1', 'localhost'));
   await page.getByRole('link', { name: 'A small beginning', exact: true }).click();
   await page.locator('audio').waitFor();
@@ -234,7 +224,8 @@ try {
   }
   const searchPage = await browser.newPage();
   searchPage.on('pageerror', error => errors.push(error.message));
-  await searchPage.goto(origin + '/?config=fulltext-config.json');
+  await searchPage.route('**/config.json',route=>route.fulfill({json:{...fulltextConfig,operator:undefined,catalogUrl:'data/fulltext-fixture.json'}}));
+  await searchPage.goto(origin);
   await searchPage.locator('.card').waitFor();
   await searchPage.getByRole('searchbox').fill('hello');
   assert.equal(await searchPage.locator('.suggestions a').count(), 0);
@@ -257,7 +248,8 @@ try {
   assert.equal(await searchPage.evaluate(() => window.__fulltextAttack), undefined);
   const largePage = await browser.newPage();
   largePage.on('pageerror', error => errors.push(error.message));
-  await largePage.goto(origin + '/?config=fulltext-large-config.json');
+  await largePage.route('**/config.json',route=>route.fulfill({json:{...fulltextConfig,operator:undefined,catalogUrl:'data/fulltext-large.json'}}));
+  await largePage.goto(origin);
   await largePage.locator('.card').first().waitFor();
   await largePage.getByRole('searchbox').fill('memory 4999');
   const searchStart = Date.now();
@@ -273,7 +265,8 @@ try {
   genealogy.on('request', request => {
     if (/\.(?:ged)$|never-load/.test(new URL(request.url()).pathname)) gedRequests.push(request.url());
   });
-  await genealogy.goto(origin + '/?config=ged-config.json');
+  await genealogy.route('**/config.json',route=>route.fulfill({json:{...fulltextConfig,operator:undefined,catalogUrl:'data/ged.json'}}));
+  await genealogy.goto(origin);
   const sampleTree = genealogy.getByRole('link', { name: 'Sample tree.ged' });
   await sampleTree.waitFor();
   assert.deepEqual(gedRequests, []);

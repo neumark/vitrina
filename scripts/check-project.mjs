@@ -1,7 +1,7 @@
 // Repository and artifact acceptance checks ([VIT-7](../tickets/VIT-7.md)).
 import { readFile, access } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
-import { checkConfig, validate } from "../src/core.mjs";
+import { checkConfig } from "../src/core.mjs";
 for (const path of [
   "README.md",
   "LICENSE",
@@ -17,14 +17,8 @@ for (const path of [
   "examples/storagebox.config.json",
 ])
   checkConfig(JSON.parse(await readFile(path, "utf8")));
-validate(
-  "directory",
-  JSON.parse(await readFile("examples/demo/files.json", "utf8")),
-);
-validate(
-  "descriptions",
-  JSON.parse(await readFile("examples/demo/descriptions.json", "utf8")),
-);
+const pointer = JSON.parse(await readFile("dist/data/current.json", "utf8"));
+if (!pointer.sqlite || !pointer.okf) throw new Error("Unbound demo catalog");
 execFileSync("git", ["check-ignore", ".env"], { stdio: "pipe" });
 const tracked = execFileSync("git", ["ls-files"], { encoding: "utf8" }).split(
   "\n",

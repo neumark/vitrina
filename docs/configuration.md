@@ -1,48 +1,14 @@
 # Configuration and source formats
 
-`config.json` is validated against `schemas/config.schema.json`. All adapter kinds work with live loading or a source snapshot. `site.url` points to the installed app; `libraryUrl` points to the media root and must end with `/`. JSON configuration never contains credentials.
+`config.json` is validated against `schemas/config.schema.json`. Published catalogs always use committed OKF and physical inventory. `site.url` points to the installed app; `libraryUrl` points to the media root and must end with `/`. JSON configuration never contains credentials.
 
 ## File identity
 
-The canonical key is a full library path, for example `/workshops/intro clip.mp4`. It is not a local filesystem path or URL. Case and literal characters are preserved. Put decoded paths into Sheets/JSON; links in Apache/OKF use URL encoding. A path `/a.mp4` with `libraryUrl: "https://host/library/"` resolves to `https://host/library/a.mp4`.
+The canonical key is a full library path, for example `/workshops/intro clip.mp4`. It is not a local filesystem path or URL. Case and literal characters are preserved. Put decoded paths into JSON; links in Apache/OKF use URL encoding. A path `/a.mp4` with `libraryUrl: "https://host/library/"` resolves to `https://host/library/a.mp4`.
 
 ## Directory sources
 
-Each source has a unique `id`, `type`, optional `load` (`live` by default), and `snapshotUrl` when loading a snapshot.
-
-- **apache:** `url`, usually the library root. Vitrina walks included directory indexes. The page must be an Apache index, not a login form or custom landing page.
-- **sheet:** `sheetId`, optional numeric-string `tabId`, `headerRow` (the number of header rows supplied to gviz; normally 1), `keyColumn` (default `filename`), and `columns`. Keys must be full paths; `relativeKeys: true` adapts legacy root-relative BJJ keys by adding `/`.
-- **json:** `url` of a directory manifest. Child manifests are listed explicitly in `includes`.
-- **okf:** `url` of an `index.md`. Directory links lead to child indexes; Markdown concept links can identify media through `resource`. Configure the same index as an `okf` description source to use concept bodies as descriptions.
-
-Sheet mapping example:
-
-```json
-{
-  "id": "sheet", "type": "sheet", "sheetId": "PUBLIC_SHEET_ID",
-  "tabId": "0", "keyColumn": "filename",
-  "columns": {
-    "lesson": {"field": "title", "type": "string"},
-    "topics": {"field": "tags", "type": "list", "separator": ","},
-    "recorded": {"field": "date", "type": "date"}
-  }
-}
-```
-
-Converters: `string`, `number`, `boolean` (true/false), `date`, `list`, and `json`. Null/absent cells are omitted. Use a JSON cell containing `null` with a `json` mapping to explicitly clear a nullable field. Unknown columns are ignored. Duplicate paths are diagnosed rather than silently choosing a row.
-
-Directory manifest example, stored at the library root:
-
-```json
-{
-  "version": 1,
-  "basePath": "/",
-  "files": [{"path": "intro.mp4", "metadata": {"title": "Introduction"}}],
-  "includes": ["workshops/files.json"]
-}
-```
-
-`workshops/files.json` declares `basePath: "/workshops/"`; its records may use relative `part-one.mp4` or full `/workshops/part-one.mp4` paths. Files must stay in the declared subtree. A manifest stored in a child directory cannot claim files above that directory. Use a source snapshot if storing a normalized whole-library inventory under the app's `data/` directory. Missing explicit includes, cycles and conflicting duplicates invalidate that inventory source.
+Configure `directorySources: [{"id":"storage","type":"apache","url":"/"}]` and `inventory: "storage"` for the library root. The viewer consults only the current physical folder and incoming queue after starting the SQLite view. Omit `uploads` (default off) unless the [hosting and migration checks](incoming.md) pass. Diagnostic CLI adapters for JSON and OKF are not viewer data sources.
 
 ## Metadata schema and presentation
 
@@ -61,30 +27,9 @@ Directory manifest example, stored at the library root:
 
 Missing title mappings fall back to the filename. A required metadata property also applies to bare inventory files; leave fields optional if files without enrichment must be accepted. Unknown properties follow `additionalProperties` in your schema. Custom schemas must be self-contained (internal `$defs`/`$ref` are supported; Vitrina does not fetch arbitrary external schema references).
 
-Composition accepts source IDs, `{"op":"union","sources":[...]}`, and `{"op":"join","base":...,"enrich":["id"]}`. Expressions can nest. Later metadata fields win. Missing fields preserve prior values; explicit nulls/empty arrays follow schema semantics. File identity is never overwritten. Invalid merged metadata fails validation with its path and field.
+## Descriptions
 
-## Description sources
-
-- **docs:** `url` of the published Google Doc, optional `headingLevel` (default 2), `tabName` and `relativeKeys`. A heading's entire text is a file path; following content belongs to it until a same/higher heading or new tab. `tabName` selects a published tab by its visible title. Public edit sharing alone is not the same as publishing a Doc.
-- **sidecar:** `suffixes`, ordered (default `.md`, `.html`, `.txt`). `video.mp4.md` describes `video.mp4`. To use MDX, include `.mdx`. Optional sidecars may be probed; absent files are normal.
-- **description-json:** `url` of a description manifest.
-- **okf:** `url` of an OKF index; concept bodies describe their media resources.
-
-```json
-{
-  "version": 1,
-  "basePath": "/",
-  "descriptions": [
-    {"path": "intro.mp4", "format": "md", "content": "## Introduction\n\nDetailed notes."},
-    {"path": "audio.wav", "format": "html", "url": "audio.wav.html"}
-  ],
-  "includes": []
-}
-```
-
-`format` is `md`, `mdx`, `html` or `txt`. Exactly one of `content`/`url` is required in a source manifest. A normalized snapshot can retain both loaded content and its original URL, so relative links still resolve correctly. Referenced descriptions are resolved relative to the manifest. JSON Schema: `schemas/descriptions.schema.json`.
-
-HTML and rendered Markdown are sanitized. MDX supports Markdown plus `<Callout>…</Callout>` and `<Details>…</Details>` with no props; use `<summary>` inside Details. Imports, exports, expressions and arbitrary components are rejected. This is intentionally a small declarative subset, not a JavaScript compiler.
+Commit `library/index.md` and linked OKF concept Markdown. Set `resource` to the encoded media path relative to the concept; `title`, `description` and `tags` supply display fields. Markdown bodies and adjacent `clip.mp4.md` descriptions are sanitized and aggregated into SQLite. Optional `fullText.transcripts` includes timed passages below the Transcript heading. There is no runtime metadata fetch.
 
 ## Theme, scope and limits
 

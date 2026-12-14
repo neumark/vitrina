@@ -77,6 +77,8 @@ export async function planDeploy(configPath = 'config.json', distPath = 'dist', 
   if (publicConfig.operator) throw new Error('Operator settings in browser config');
   if (config.site.basePath && publicConfig.site?.basePath !== config.site.basePath) throw new Error('Staged app base path differs from instance config');
   const pointer = validate(pointerSchema, JSON.parse(await readFile(join(dist, 'data/current.json'), 'utf8')));
+  if (!pointer.okf || !pointer.sqlite) throw new Error('Deploy requires a committed OKF SQLite index');
+  readCommittedOKF(instance, pointer.okf);
   if ((config.fullText?.transcripts || pointer.okf || pointer.sqlite) && !pointer.fullTextUrl) throw new Error('SQLite search release is missing');
   const keys = ['catalogUrl', 'suggestionsUrl', 'browseUrl', ...(pointer.fullTextUrl ? ['fullTextUrl'] : [])];
   const releaseIds = new Set(), dataNames = [];
@@ -239,6 +241,8 @@ export async function deploy(configPath, distPath, options = {}) {
     changes.push({ ...item, present: Boolean(before) });
   }
   const previous = options.activate ? await remote.read(plan.entryPoint) : undefined;
+  if (options.expectedEntryHash !== undefined && (previous && sha(previous)) !== options.expectedEntryHash)
+    throw new Error('Release base changed');
   const previousAppId = previous && /releases\/([a-f0-9]{24})\/index\.html/.exec(Buffer.from(previous).toString('utf8'))?.[1] || null;
   const committed = options.activate && plan.okf ? readCommittedOKF(instance, plan.okf) : undefined;
   const okf = options.activate ? await planOKF(instance, remote, options.okfNames, committed) : null;

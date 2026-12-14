@@ -1,19 +1,17 @@
 // React browser lifecycle and accessible views ([VIT-12](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-12.md), [VIT-13](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-13.md), [VIT-17](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-17.md), [VIT-18](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-18.md), [VIT-21](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-21.md)).
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { loadCatalog } from '../src/catalog.mjs';
+import { Directory } from './directory.tsx';
 import { resolveRuntimeConfig, fileURL } from '../src/core.mjs';
 import { sanitize } from '../src/descriptions.mjs';
-import { buildSuggestions, validateSuggestions, suggest } from '../src/suggestions.mjs';
-import { buildFolders, folderHref, breadcrumbs } from '../src/browse.mjs';
-import { PAGE_SIZE, filterItems, itemHref, route, text, title } from '../src/ui-model.ts';
-import type { Catalog, Config, Item, SuggestionIndex, FullTextHit } from '../src/ui-model.ts';
+import { folderHref, breadcrumbs } from '../src/browse.mjs';
+import { itemHref, route, text, title } from '../src/ui-model.ts';
+import type { Config } from '../src/ui-model.ts';
 import { ViewerBoundary, viewerFor } from './file-viewers.tsx';
 import { IndexedCatalog, objectHref, readIndexPointer } from './indexed-catalog.ts';
 import type { IndexedItem, IndexedPage } from './indexed-catalog.ts';
 
-const configURL = new URL(new URLSearchParams(location.search).get('config') || 'config.json', location.href).href;
-type Folder = { path: string; name: string; count: number; direct: Item[]; children: Set<string> };
+const configURL = new URL('config.json', location.href).href;
 type ThemeChoice = 'light' | 'dark' | 'system';
 function savedTheme(): ThemeChoice {
   try {
@@ -35,86 +33,25 @@ function BreadcrumbNav({ path, isFile = false }: { path: string; isFile?: boolea
     : <a href={part.path === '/' ? '#/' : folderHref(part.path)}>{part.name}</a>}</li>)}</ol></nav>;
 }
 
-function FolderCards({ paths, folders }: { paths: Set<string>; folders: Map<string, Folder> }) {
-  return <div className="folder-grid">{[...paths].sort((a, b) => a.localeCompare(b)).map(path => {
-    const folder = folders.get(path)!;
-    return <article className="folder-card" key={path}><h2><a href={folderHref(path)}>{folder.name}</a></h2><p>{folder.count} {folder.count === 1 ? 'file' : 'files'}</p></article>;
-  })}</div>;
-}
-
-function CatalogView({ catalog, config, params, suggestions, folders, folder, home, fullText }: {
-  catalog: Catalog; config: Config; params: URLSearchParams; suggestions: SuggestionIndex | null;
-  folders: Map<string, Folder>; folder?: Folder; home: boolean;
-  fullText?: { query: string; hits: FullTextHit[]; pending: boolean; error?: string } | null;
-}) {
-  const [query, setQuery] = useState(params.get('q') || '');
-  const scoped = folder
-    ? params.get('all') === '1' ? catalog.items.filter(item => item.path.startsWith(folder.path)) : folder.direct
-    : home ? folders.get('/')!.direct : catalog.items;
-  const baseResults = filterItems(scoped, params, config);
-  const hits = fullText?.query === params.get('q') ? fullText.hits : [];
-  const hitByPath = new Map(hits.map(hit => [hit.path, hit]));
-  const matched = new Set(baseResults.map(item => item.path));
-  const withoutQuery = new URLSearchParams(params);
-  withoutQuery.delete('q');
-  const additional = hits.flatMap(hit => {
-    const item = scoped.find(candidate => candidate.path === hit.path);
-    if (!item || matched.has(item.path) || !filterItems([item], withoutQuery, config).length) return [];
-    matched.add(item.path);
-    return [item];
-  });
-  const results = [...baseResults, ...additional];
-  const pages = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
-  const page = Math.min(pages, Math.max(1, Number.parseInt(params.get('page') || '', 10) || 1));
-  const fields = home ? [] : config.display?.filters || [];
-  function pageLink(n: number) {
-    const p = new URLSearchParams(params);
-    p.set('page', String(n));
-    return (folder ? '#/browse?' : '#/?') + p;
-  }
-  return <>
-    {folder && <BreadcrumbNav path={folder.path} />}
-    <header className="page-heading"><p className="eyebrow">MEDIA LIBRARY</p><h1>{home ? 'Explore your library' : folder ? folder.name : 'Your collection, in view.'}</h1><p>{catalog.items.length} files · Browse, search and share.</p></header>
-    {home && <><p>Browse a collection, or search every file.</p><a href="#/?all=1">All files</a><FolderCards paths={folders.get('/')!.children} folders={folders} /></>}
-    {folder && <><FolderCards paths={folder.children} folders={folders} />{params.get('all') !== '1' && folder.count > folder.direct.length && <p><a href={folderHref(folder.path) + '&all=1'}>All files under this folder ({folder.count})</a></p>}</>}
-    <form id="filters" className="filters" key={params.toString()} onSubmit={event => {
-      event.preventDefault();
-      const request = new URLSearchParams();
-      for (const [name, value] of new FormData(event.currentTarget)) request.set(name, String(value));
-      if (folder) { request.set('path', folder.path); request.set('all', '1'); }
-      location.hash = (folder ? '/browse?' : '/?') + request;
-    }}>
-      <div className="search-field"><label className="search">Search the collection<input type="search" name="q" value={query} onChange={event => setQuery(event.target.value)} placeholder="Titles, paths, tags and notes" /></label>
-        {suggestions && query.trim() && <ul aria-label="Suggestions" className="suggestions">{suggest(suggestions, query, folder ? 20 : 8).filter(entry => !folder || entry.path.startsWith(folder.path)).slice(0, 8).map(entry => <li key={entry.path}><a href={itemHref(entry.path)}>{entry.label}<span className="path"> {entry.path}</span></a></li>)}</ul>}
-      </div>
-      {fields.map(field => {
-        const values = [...new Set(scoped.flatMap(item => {
-          const value = item.metadata[field];
-          return Array.isArray(value) ? value.map(text) : value == null ? [] : [text(value)];
-        }))].sort();
-        return <label key={field}>{field}<select name={'f:' + field} defaultValue={params.get('f:' + field) || ''}><option value="">All</option>{values.map(value => <option key={value} value={value}>{value}</option>)}</select></label>;
-      })}
-      <button type="submit">Search</button><a href={folder ? folderHref(folder.path) : '#/'}>Clear</a>
-    </form>
-    {folder && <p className="scope">Folder scope: {folder.path} · <a href={'#/?q=' + encodeURIComponent(query)}>Search all files</a></p>}
-    {fullText?.query === params.get('q') && fullText.pending && <p role="status">Searching transcript passages… Results may be incomplete.</p>}
-    {fullText?.query === params.get('q') && fullText.error && <p role="status">Transcript search unavailable; showing available catalog results.</p>}
-    <p className="result-count">{home ? `${results.length} files at the library root` : `${results.length} matching ${results.length === 1 ? 'file' : 'files'}`}</p>
-    <div className="grid">{results.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(item => {
-      const summary = text(item.metadata[config.display?.summary || 'summary']);
-      const tags = item.metadata[config.display?.tags || 'tags'];
-      const hit = hitByPath.get(item.path);
-      return <article className="card" key={item.path}>
-        <div className="kind">{item.path.split('.').pop()?.toUpperCase()}</div>
-        <h2><a href={itemHref(item.path)}>{title(item, config)}</a></h2>
-        <p className="path">{item.path}</p>
-        {summary && <p>{summary}</p>}
-        {hit && <p className="search-snippet">{hit.kind === 'transcript' ? 'Transcript' : 'Description'}: {hit.snippet}{hit.startMs !== null && <a href={itemHref(item.path) + '&t=' + Math.floor(hit.startMs / 1000)}> · Jump to {Math.floor(hit.startMs / 60_000)}:{String(Math.floor(hit.startMs / 1000) % 60).padStart(2, '0')}</a>}</p>}
-        {Array.isArray(tags) && <div className="tags">{tags.map((tag, index) => <span key={index}>{text(tag)}</span>)}</div>}
-      </article>;
-    })}{!results.length && <p className="empty">{home ? 'Choose a collection to browse.' : folder && !query ? 'Open a child folder or show all files under this folder.' : 'No files match. Try another search or clear the filters.'}</p>}</div>
-    <nav className="pagination" aria-label="Results pages">{page > 1 && <a href={pageLink(page - 1)}>Previous</a>}<span>Page {page} of {pages}</span>{page < pages && <a href={pageLink(page + 1)}>Next</a>}</nav>
-  </>;
+// Scoped SQLite typeahead ([VIT-48](../tickets/VIT-48.md)).
+function Search({index, folder, initial, config, failed}: {index:IndexedCatalog; folder:string; initial:string; config:Config; failed:()=>void}) {
+  const [query, setQuery] = useState(initial);
+  const [items, show] = useState<IndexedItem[]>([]);
+  const [editing, edit] = useState(false);
+  useEffect(() => {
+    if (!editing || !query.trim()) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void index.request<IndexedItem[]>({kind:'suggest',folder,query:query.slice(0,512)})
+        .then(rows => { if (active) show(rows); }, () => { if (active) failed(); });
+    },150);
+    return () => { active=false; clearTimeout(timer); };
+  },[query,editing,index,folder]);
+  return <div className="search-field"><label className="search">Search the collection<input type="search" name="q" value={query} maxLength={512}
+    onChange={event => { edit(true);show([]);setQuery(event.target.value); }} placeholder="Titles, paths, tags and notes" /></label>
+    {!!items.length && <ul aria-label="Suggestions" className="suggestions">{items.map(item => <li key={item.path}>
+      <a href={item.objectId ? objectHref(item.objectId) : itemHref(item.path)}>{title(item,config)}<span className="path"> {item.path}</span></a></li>)}</ul>}
+  </div>;
 }
 
 function ItemView({ item, config, onStatus, seekSeconds }: { item: IndexedItem | undefined; config: Config; onStatus: (value: string) => void; seekSeconds?: number }) {
@@ -185,7 +122,7 @@ function IndexedView({ index, config, pathname, params, onStatus, onUnavailable 
   if (isDetail) return detail === undefined ? <p>Loading file…</p> : <ItemView
     item={detail || undefined} config={config} onStatus={onStatus} seekSeconds={params.has('t') ? Number(params.get('t')) : undefined} />;
   if (!result) return <p>Loading collection…</p>;
-  if (result.missingFolder) return <><h1>Folder not found</h1><a href="#/">Browse collection</a></>;
+  if (result.missingFolder) return <><BreadcrumbNav path={folderPath || '/'}/><h1>{query ? 'No files match.' : 'Folder not indexed'}</h1><a href="#/">Browse collection</a></>;
   const searchPath = folderPath ? '/browse?' : '/?';
   function pageLink(field: string, page: number) {
     const next = new URLSearchParams(params);
@@ -211,7 +148,7 @@ function IndexedView({ index, config, pathname, params, onStatus, onUnavailable 
       if (folderPath) { request.set('path', folderPath); request.set('all', '1'); }
       location.hash = searchPath + request;
     }}>
-      <label className="search">Search the collection<input type="search" name="q" defaultValue={query} placeholder="Titles, paths, tags and notes" /></label>
+      <Search index={index} folder={folderPath || '/'} initial={query} config={config} failed={onUnavailable}/>
       {!home && Object.entries(result.facets).map(([field, values]) => <label key={field}>{field}
         <select name={'f:' + field} defaultValue={params.get('f:' + field) || ''}><option value="">All</option>
           {values.map(value => <option key={value} value={value}>{value}</option>)}
@@ -225,8 +162,8 @@ function IndexedView({ index, config, pathname, params, onStatus, onUnavailable 
       <p className="path">{item.path}</p>
       {text(item.metadata[config.display?.summary || 'summary']) && <p>{text(item.metadata[config.display?.summary || 'summary'])}</p>}
       {item.hit && <p className="search-snippet">{item.hit.kind === 'transcript' ? 'Transcript' : 'Description'}: {item.hit.snippet}
-        {item.hit.startMs !== null && <a href={itemHref(item.hit.path) + '&t=' + Math.floor(item.hit.startMs / 1000)}> · Jump to passage</a>}</p>}
-    </article>)}{!result.total && <p>No files match.</p>}</div>
+        {item.hit.startMs !== null && <a href={itemHref(item.hit.path) + '&t=' + Math.floor(item.hit.startMs / 1000)}> · Jump to {Math.floor(item.hit.startMs / 60000)}:{String(Math.floor(item.hit.startMs / 1000) % 60).padStart(2, '0')}</a>}</p>}
+    </article>)}{!result.total && <p>{home || (folderPath && !params.has('q') && !params.has('all')) ? 'No indexed files in this folder.' : 'No files match.'}</p>}</div>
     <nav className="pagination" aria-label="Results pages">{result.page > 1 && <a href={pageLink('page', result.page - 1)}>Previous</a>}
       <span>Page {result.page} of {result.pages}</span>{result.page < result.pages && <a href={pageLink('page', result.page + 1)}>Next</a>}</nav>
   </>;
@@ -234,9 +171,6 @@ function IndexedView({ index, config, pathname, params, onStatus, onUnavailable 
 
 function App() {
   const [config, setConfig] = useState<Config | null>(null);
-  const [catalog, setCatalog] = useState<Catalog | null>(null);
-  const [suggestions, setSuggestions] = useState<SuggestionIndex | null>(null);
-  const [fullText, setFullText] = useState<{ query: string; hits: FullTextHit[]; pending: boolean; error?: string } | null>(null);
   const [indexed, setIndexed] = useState<IndexedCatalog | null>(null);
   const [degraded, setDegraded] = useState(false);
   const indexRef = useRef<IndexedCatalog | null>(null);
@@ -245,11 +179,7 @@ function App() {
   const [hash, setHash] = useState(location.hash);
   const [theme, setTheme] = useState<ThemeChoice>(savedTheme);
   const configRef = useRef<Config | null>(null);
-  const catalogRef = useRef<Catalog | null>(null);
   const busyRef = useRef(false);
-  const workerRef = useRef<Worker | null>(null);
-  const requestId = useRef(0);
-
   function chooseTheme(choice: ThemeChoice) {
     setTheme(choice);
     try { localStorage.setItem('vitrina-theme', choice); } catch { /* private browsing */ }
@@ -269,61 +199,27 @@ function App() {
         setConfig(current);
         document.title = current.site.name + ' · Vitrina';
       }
-      let useApache = forceApache;
-      if (!forceApache) {
-        let client: IndexedCatalog | undefined;
-        try {
-          const pointer = await readIndexPointer(current, configURL);
-          if (pointer) {
-            client = new IndexedCatalog(pointer, current);
-            const info = await client.request<{ inventoryScannedAt: string }>({ kind: 'info' });
-            indexRef.current?.close();
-            indexRef.current = client;
-            setIndexed(client);
-            setDegraded(false);
-            setStatus(`Storage scanned ${new Date(info.inventoryScannedAt).toLocaleString()}`);
-            return;
-          }
-        } catch {
-          client?.close();
-          useApache = true;
-        }
+      if (forceApache) {
+        indexRef.current?.close();
+        indexRef.current = null;
+        setIndexed(null);
+        throw new Error('Search unavailable');
       }
-      let sourceConfig = current;
-      if (useApache) {
-        setDegraded(true);
-        if (forceApache) {
-          indexRef.current?.close();
-          indexRef.current = null;
-          setIndexed(null);
-        }
-        const apache = (current as Config & { directorySources: { id: string; type: string; url?: string }[] })
-          .directorySources.find(source => source.type === 'apache' && source.url);
-        if (!apache) throw new Error('SQLite unavailable and no Apache listing is configured');
-        sourceConfig = { ...current, catalogUrl: undefined,
-          metadataSchema: undefined, directorySources: [{ ...apache, load: 'live' }], inventory: apache.id, descriptionSources: [],
-        } as Config;
-      }
-      const next = await loadCatalog(sourceConfig, configURL, { onStatus: (value: string) => setStatus(value) }) as Catalog;
-      indexRef.current?.close();
-      indexRef.current = null;
-      setIndexed(null);
-      catalogRef.current = next;
-      setCatalog(next);
-      setSuggestions(null);
+      const pointer = await readIndexPointer(current, configURL);
+      if (!pointer) throw new Error('Missing SQLite release');
+      const client = new IndexedCatalog(pointer, current);
       try {
-        const index = next.suggestionsUrl
-          ? await (async () => { const response = await fetch(next.suggestionsUrl!); if (!response.ok) throw new Error('Suggestion index unavailable'); return response.json(); })()
-          : await buildSuggestions(next, current);
-        setSuggestions(await validateSuggestions(index, next, current) as SuggestionIndex);
-      } catch {
-        setSuggestions(await buildSuggestions(next, current) as SuggestionIndex);
-      }
-      const snapshots = (next.sources || []).filter(source => source.load === 'snapshot' && source.retrievedAt)
-        .map(source => `${source.id} snapshot: ${new Date(source.retrievedAt!).toLocaleString()}`).join(' · ');
-      setStatus(`Updated ${new Date(next.builtAt).toLocaleString()}${next.diagnostics.length ? ' · ' + next.diagnostics.join(' · ') : ''}${snapshots ? ' · ' + snapshots : ''}`);
-    } catch (error) {
-      setStatus(`Could not refresh: ${error instanceof Error ? error.message : String(error)}${catalogRef.current ? ' · Showing the previous complete catalog.' : ''}`);
+        const info = await client.request<{ inventoryScannedAt:string }>({kind:'info'});
+        indexRef.current?.close();
+        indexRef.current = client;
+        client.onFailure = () => { if (indexRef.current === client) void reload(true); };
+        setIndexed(client);
+        setDegraded(false);
+        setStatus(`Storage scanned ${new Date(info.inventoryScannedAt).toLocaleString()}`);
+      } catch (error) { client.close(); throw error; }
+    } catch {
+      setDegraded(!indexRef.current);
+      setStatus(indexRef.current ? 'Could not refresh · Showing the previous complete catalog.' : 'Search unavailable. Retry with Refresh collection.');
     } finally { busyRef.current = false; setBusy(false); }
   }
 
@@ -333,23 +229,6 @@ function App() {
     void reload();
     return () => { window.removeEventListener('hashchange', onHashChange); indexRef.current?.close(); };
   }, []);
-  useEffect(() => {
-    const query = route(hash).params.get('q')?.trim();
-    if (!query || !catalog?.fullTextUrl || !suggestions?.catalogHash) { setFullText(null); return; }
-    const id = ++requestId.current;
-    setFullText({ query, hits: [], pending: true });
-    try {
-      const worker = workerRef.current ||= new Worker(new URL('./fulltext-worker.js', import.meta.url), { type: 'module' });
-      worker.onmessage = (event: MessageEvent<{ id: number; results?: FullTextHit[]; error?: string }>) => {
-        if (event.data.id !== requestId.current) return;
-        setFullText({ query, hits: event.data.results || [], pending: false, ...(event.data.error ? { error: event.data.error } : {}) });
-      };
-      worker.onerror = () => { if (id === requestId.current) setFullText({ query, hits: [], pending: false, error: 'unavailable' }); };
-      worker.postMessage({ id, url: catalog.fullTextUrl, catalogHash: suggestions.catalogHash, query });
-    } catch { setFullText({ query, hits: [], pending: false, error: 'unavailable' }); }
-    return () => { requestId.current++; };
-  }, [hash, catalog, suggestions]);
-  useEffect(() => () => workerRef.current?.terminate(), []);
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {
@@ -369,10 +248,14 @@ function App() {
     return () => media.removeEventListener('change', apply);
   }, [theme, config]);
   const { pathname, params } = route(hash);
-  const folders = useMemo(() => buildFolders(catalog?.items || []) as Map<string, Folder>, [catalog]);
-  const folder = pathname === '/browse' ? folders.get(params.get('path') || '/') : undefined;
-  const home = pathname === '/' && !params.has('q') && !params.has('all') && ![...params.keys()].some(key => key.startsWith('f:'));
+  const directory = (pathname === '/' || pathname === '/browse') && ![...params.keys()].some(k=> k==='q' || k==='all' || k.startsWith('f:'));
+  const path = pathname === '/' ? '/' : params.get('path') || '/';
   useEffect(() => { if (hash) document.getElementById('content')?.focus(); }, [hash]);
+  const unavailable = () => void reload(true);
+  const view = indexed && config ? <IndexedView key={hash} index={indexed} config={config}
+    pathname={pathname} params={params} onStatus={setStatus} onUnavailable={unavailable} />
+    : degraded ? <><a href="#/">Browse collection</a><input type="search" disabled aria-label="Search unavailable"/></>
+    : <p>Loading collection…</p>;
   return <>
     <a className="skip" href="#content">Skip to content</a>
     <div className="shell">
@@ -386,13 +269,10 @@ function App() {
           }}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
         <button id="refresh" type="button" disabled={busy} onClick={() => void reload()}>Refresh collection</button></header>
       <main id="content" tabIndex={-1}>{degraded && <p role="status">SQLite catalog unavailable. Directory mode provides file names and paths without editions or indexed search.</p>}
-        {indexed && config ? <IndexedView key={hash} index={indexed} config={config} pathname={pathname} params={params}
-          onStatus={setStatus} onUnavailable={() => void reload(true)} /> : catalog && config
-        ? pathname === '/file'
-          ? <ItemView key={params.get('path') || ''} item={catalog.items.find(item => item.path === params.get('path'))} config={config} onStatus={setStatus} seekSeconds={params.get('t') ? Number(params.get('t')) : undefined} />
-          : pathname === '/browse' && !folder ? <><h1>Folder not found</h1><a href="#/">Browse collection</a></>
-          : <CatalogView key={hash} catalog={catalog} config={config} params={params} suggestions={suggestions} folders={folders} folder={folder} home={home} fullText={fullText} />
-        : status.startsWith('Could not') ? 'The catalog could not be loaded. Check the configuration and access permissions, then retry.' : <p>Loading collection…</p>}</main>
+        {directory && config && (indexed || degraded)
+          ? <Directory key={'listing:'+hash} config={config} path={path} index={indexed} onFailure={unavailable}>{view}</Directory>
+          : view}
+      </main>
       <footer><p id="status" role="status" aria-live="polite">{status}</p><span>Vitrina · Files you own. Stories you share.</span></footer>
     </div>
   </>;

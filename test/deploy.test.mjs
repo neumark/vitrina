@@ -1,3 +1,6 @@
+import { readCommittedOKF } from '../src/committed-okf.mjs';
+import { buildFulltext } from '../src/fulltext.mjs';
+import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises';
@@ -29,7 +32,13 @@ async function fixture() {
   await writeFile(join(data, 'catalog.json'), JSON.stringify(catalog));
   await writeFile(join(data, 'suggestions.json'), JSON.stringify(suggestions));
   await writeFile(join(data, 'browse.json'), JSON.stringify({ version: 1, catalogHash: suggestions.catalogHash, folders: [] }));
-  await writeFile(join(dist, 'data/current.json'), JSON.stringify({ version: 1, catalogUrl: 'releases/data-1/catalog.json', suggestionsUrl: 'releases/data-1/suggestions.json', browseUrl: 'releases/data-1/browse.json' }));
+  await writeFile(join(root,'library/index.md'),'---\nokf_version: "0.3"\n---\n# Old\n\n- [New](collection/)\n');
+  for (const args of [['init','-q'],['add','library'],['-c','user.name=Tests','-c','user.email=test@example.invalid','commit','-qm','notes']]) execFileSync('git',args,{cwd:root});
+  const {okfCommit, okfTree} = readCommittedOKF(root);
+  const okf = {okfCommit,okfTree,inventoryScannedAt:catalog.builtAt};
+  const sqlite = {releaseId:'data-1',catalogHash:suggestions.catalogHash};
+  await buildFulltext(catalog,config,join(data,'fulltext.sqlite'),okf,{groups:[],releaseId:sqlite.releaseId});
+  await writeFile(join(dist, 'data/current.json'), JSON.stringify({ version: 1, okf, sqlite, fullTextUrl:'releases/data-1/fulltext.sqlite', catalogUrl: 'releases/data-1/catalog.json', suggestionsUrl: 'releases/data-1/suggestions.json', browseUrl: 'releases/data-1/browse.json' }));
   await mkdir(join(storage, 'vitrina/data'), { recursive: true });
   await writeFile(join(storage, 'vitrina/data/current.json'), 'previous live pointer');
   await writeFile(join(storage, 'vitrina/index.html'), 'previous live entry');
@@ -40,7 +49,7 @@ async function fixture() {
 test('dry-run lists exact immutable app/data assets without changing the live pointer', async () => {
   const { root, storage, dist } = await fixture();
   const plan = await planDeploy(join(root, 'config.json'), dist);
-  assert.equal(plan.entries.length, 21);
+  assert.equal(plan.entries.length, 22);
   assert.equal(plan.entries.at(-1).name, 'index.html');
   const preview = await deploy(join(root, 'config.json'), dist);
   assert.equal(preview.dryRun, true);
@@ -53,7 +62,7 @@ test('staging retries safely and refuses conflicting immutable remote bytes', as
   const { root, storage, dist } = await fixture();
   const first = await deploy(join(root, 'config.json'), dist, { apply: true });
   assert.equal(first.activated, false);
-  assert.equal(first.staged.length, 21);
+  assert.equal(first.staged.length, 22);
   assert.equal((await deploy(join(root, 'config.json'), dist, { apply: true })).staged.length, 0);
   assert.equal(await readFile(join(storage, 'video.mp4'), 'utf8'), 'contributor media');
   assert.equal(await readFile(join(storage, 'vitrina/data/current.json'), 'utf8'), 'previous live pointer');
@@ -90,7 +99,7 @@ test('mismatched release hashes and unsafe app paths fail before writes', async 
 
 test('explicit activation pins app shell to immutable data and switches entry last', async () => {
   const { root, storage, dist } = await fixture();
-  const result = await deploy(join(root, 'config.json'), dist, { apply: true, activate: true, okfNames: [] });
+  const result = await deploy(join(root, 'config.json'), dist, { apply: true, activate: true });
   assert.equal(result.activated, true);
   assert.equal(result.entryPoint, '/vitrina/index.html');
   assert.match(await readFile(join(storage, 'vitrina/index.html'), 'utf8'), new RegExp(`releases/${result.appId}/index.html`));
@@ -111,11 +120,11 @@ test('failed final switch restores previous entry without altering old data poin
     writeImmutable: async (path, file) => { staged.set(path, Buffer.isBuffer(file) ? file : await readFile(file)); },
     writeMutable: async (path, bytes) => {
       staged.set(path, bytes);
-      if (first) { first = false; throw new Error('injected final-switch failure'); }
+      if (first && path === '/vitrina/index.html') { first = false; throw new Error('injected final-switch failure'); }
     },
     removeOwned: async path => { staged.delete(path); },
   };
-  await assert.rejects(deploy(join(root, 'config.json'), dist, { apply: true, activate: true, remote, okfNames: [] }), /previous entry point was restored/);
+  await assert.rejects(deploy(join(root, 'config.json'), dist, { apply: true, activate: true, remote }), /previous entry point was restored/);
   assert.equal(staged.get('/vitrina/index.html').toString(), 'previous live entry');
   assert.equal(await readFile(join(storage, 'vitrina/data/current.json'), 'utf8'), 'previous live pointer');
   assert.equal(await readFile(join(storage, 'video.mp4'), 'utf8'), 'contributor media');
@@ -130,7 +139,7 @@ test('reviewed OKF is published before the final entry switch; drift blocks it',
   await writeFile(join(root, '.vitrina/okf-baseline.json'), JSON.stringify({ '/index.md': createHash('sha256').update(old).digest('hex') }));
   const transport = deployTransport({ type: 'local', root: storage }), writes = [];
   const remote = { ...transport, writeMutable: async (path, bytes) => { writes.push(path); await transport.writeMutable(path, bytes); } };
-  const options = { apply: true, activate: true, remote, okfNames: ['library/index.md'] };
+  const options = { apply: true, activate: true, remote };
   const result = await deploy(join(root, 'config.json'), dist, options);
   assert.deepEqual(result.publishedOKF, ['/index.md']);
   assert.deepEqual(writes, ['/index.md', '/vitrina/index.html']);
@@ -140,13 +149,13 @@ test('reviewed OKF is published before the final entry switch; drift blocks it',
   await writeFile(join(another.storage, 'index.md'), 'concurrent remote change');
   await mkdir(join(another.root, '.vitrina'));
   await writeFile(join(another.root, '.vitrina/okf-baseline.json'), JSON.stringify({ '/index.md': createHash('sha256').update(old).digest('hex') }));
-  await assert.rejects(deploy(join(another.root, 'config.json'), another.dist, { apply: true, activate: true, okfNames: ['library/index.md'] }), /Remote OKF drift/);
+  await assert.rejects(deploy(join(another.root, 'config.json'), another.dist, { apply: true, activate: true }), /Remote OKF drift/);
   assert.equal(await readFile(join(another.storage, 'vitrina/index.html'), 'utf8'), 'previous live entry');
 });
 
 test('manual rollback verifies retained app/data and restores an earlier app entry', async () => {
   const { root, storage, dist } = await fixture();
-  const configPath = join(root, 'config.json'), options = { apply: true, activate: true, okfNames: [] };
+  const configPath = join(root, 'config.json'), options = { apply: true, activate: true };
   const first = await deploy(configPath, dist, options);
   await writeFile(join(dist, 'app.js'), 'new synthetic app version');
   const second = await deploy(configPath, dist, options);
@@ -165,7 +174,7 @@ test('manual rollback verifies retained app/data and restores an earlier app ent
 });
 
 test('failures at data and shell staging boundaries preserve the prior entry', async () => {
-  for (const failAt of Array.from({ length: 21 }, (_, index) => index + 1)) {
+  for (const failAt of Array.from({ length: 22 }, (_, index) => index + 1)) {
     const { root, storage, dist } = await fixture();
     let writes = 0;
     const staged = new Map([['/vitrina/index.html', Buffer.from('previous live entry')]]);
@@ -176,7 +185,7 @@ test('failures at data and shell staging boundaries preserve the prior entry', a
       },
       writeMutable: async () => { throw new Error('entry should not switch'); },
     };
-    await assert.rejects(deploy(join(root, 'config.json'), dist, { apply: true, activate: true, remote, okfNames: [] }), /injected immutable failure/);
+    await assert.rejects(deploy(join(root, 'config.json'), dist, { apply: true, activate: true, remote }), /injected immutable failure/);
     assert.equal(staged.get('/vitrina/index.html').toString(), 'previous live entry');
     assert.equal(await readFile(join(storage, 'video.mp4'), 'utf8'), 'contributor media');
   }
@@ -184,7 +193,7 @@ test('failures at data and shell staging boundaries preserve the prior entry', a
 
 test('a failed manual rollback restores the currently active entry', async () => {
   const { root, storage, dist } = await fixture();
-  const configPath = join(root, 'config.json'), options = { apply: true, activate: true, okfNames: [] };
+  const configPath = join(root, 'config.json'), options = { apply: true, activate: true };
   const first = await deploy(configPath, dist, options);
   await writeFile(join(dist, 'app.js'), 'second app version');
   const second = await deploy(configPath, dist, options);

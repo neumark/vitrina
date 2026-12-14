@@ -6,6 +6,7 @@ import { buildInstallation } from '../src/build.mjs';
 import { generateMetadata } from '../src/metadata.mjs';
 import { planUpload, applyUpload } from '../src/upload.mjs';
 import { buildIndex } from '../src/indexer.mjs';
+import { processIncoming } from '../src/process-incoming.mjs';
 import { deploy, rollback } from '../src/deploy.mjs';
 import { prepareViewer } from '../src/viewer-release.mjs';
 import { installSkills } from '../src/install-skills.mjs';
@@ -16,6 +17,7 @@ const [command, ...args] = process.argv.slice(2),
   options = { tags: [] };
 try {
   if (args.includes('--help') || command === 'help') {
+    console.log("incoming [--apply [--activate --review DIGEST]]: scan, prepare for review, or publish one approved incoming batch.");
     console.log("Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload|index|deploy|rollback> --config config.json [--base-url URL] [--operator-config PATH for operator commands]\nmetadata: --file PATH [--message TEXT] [--title TITLE] [--summary TEXT] [--tag TAG]... [--transcript PATH] [--analyze|--no-agent] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply]. Dry run by default; --apply transfers media and stages local OKF, not remote metadata.\nindex: [--out dist/data] [--dry-run]. Inventories physical storage and builds local release assets only.\ndeploy: [--out dist] [--app-path /vitrina/] [--apply] [--activate]. Dry run by default; --apply stages immutable assets, and --apply --activate also switches the live entry point last.\nrollback: --app-id HEX24 [--apply]. Verifies a retained release before explicitly switching the live entry back.\nOperator commands read ignored .vitrina/operator.json when present, or an explicit --operator-config file. Review metadata before publishing; --transcript does not transcribe video.");
     console.log("index --committed-okf: read from the committed library tree and record the commit, tree and scan time in SQLite.\nprepare-viewer --config config.json --out NEW_DIR: stage the checksum-pinned viewer archive without compiling.");
     console.log("install-skills [--config config.json] [--dry-run]: install the packaged instance skills.");
@@ -48,7 +50,7 @@ try {
       !["--config", "--env", "--source", "--out", "--public-url", "--base-url", "--file", "--message", "--title", "--summary", "--transcript", "--proposal", "--directory", "--app-path", "--operator-config", "--app-id",
         ...(command === 'init' ? ['--settings', '--package'] : []),
         ...(['install', 'admin'].includes(command) ? ['--bundle-ref', '--package', '--origin'] : []),
-        ...(['deploy', 'rollback'].includes(command) ? ['--review'] : [])].includes(
+        ...(['deploy', 'rollback', 'incoming'].includes(command) ? ['--review'] : [])].includes(
         args[i],
       ) ||
       !args[i + 1]
@@ -56,7 +58,14 @@ try {
       throw new Error("Invalid arguments");
     options[args[i].slice(2)] = args[++i];
   }
-  if (!["check", "doctor", "snapshot", "bake", "build", "prepare-viewer", "install-skills", "init", "adopt", "refresh", "install", "admin", "metadata", "upload", "index", "deploy", "rollback"].includes(command)) {
+  if (command === 'incoming') {
+    if (Object.keys(options).some(key=>!['config','operator-config','apply','activate','review','dry-run','tags'].includes(key)) ||
+        options.tags.length || (options.apply && options['dry-run'])) throw new Error('Unsupported incoming option');
+    const result = await processIncoming({configPath:options.config,operatorConfig:options['operator-config'],
+      apply:options.apply,activate:options.activate,review:options.review});
+    console.log(JSON.stringify(result));
+    if (result.results?.some(job=>job.state==='failed')) process.exitCode=1;
+  } else if (!["check", "doctor", "snapshot", "bake", "build", "prepare-viewer", "install-skills", "init", "adopt", "refresh", "install", "admin", "metadata", "upload", "index", "deploy", "rollback"].includes(command)) {
     console.log(
       "Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload|index|deploy|rollback> --config config.json\nmetadata: --file PATH [--message TEXT] [--tag TAG]... [--transcript PATH] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply] (media and local OKF staging)\nindex: [--out dist/data] [--dry-run] (local release)\ndeploy: [--out dist] [--app-path /vitrina/] [--apply] [--activate] (stage immutable assets; activation requires explicit flags)\nrollback: --app-id HEX24 [--apply] (verified previous entry)",
     );
@@ -120,7 +129,7 @@ try {
   } else if (command === 'index') {
     if (options.source || options.env || options['public-url'] || options['base-url'] || options.apply || options.file || options.proposal || options.directory || options.tags.length || options.analyze || options['no-agent'])
       throw new Error('Unsupported index option');
-    console.log(JSON.stringify({ ok: true, ...(await buildIndex(options.config || 'config.json', options.out || 'dist/data', { dryRun: Boolean(options['dry-run']), operatorConfig: options['operator-config'], committedOKF: options['committed-okf'] })) }));
+    console.log(JSON.stringify({ ok: true, ...(await buildIndex(options.config || 'config.json', options.out || 'dist/data', { dryRun: Boolean(options['dry-run']), operatorConfig: options['operator-config'], committedOKF: true })) }));
   } else if (command === 'deploy') {
     if (options.source || options.env || options['public-url'] || options['base-url'] || options.file || options.proposal || options.directory || options.tags.length || options.analyze || options['no-agent'] || (options.apply && options['dry-run']))
       throw new Error('Unsupported deploy option');

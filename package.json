@@ -50,9 +50,10 @@
     "vitrina": "node bin/vitrina.mjs",
     "check": "npm run typecheck && node scripts/check-project.mjs && node scripts/generate-companion-contract.mjs --check",
     "typecheck": "tsc --noEmit",
-    "test:browser": "npm run build && node scripts/browser-check.mjs && node scripts/release-browser-check.mjs && node scripts/admin-browser-check.mjs"
+    "test:browser": "npm run build && node scripts/browser-check.mjs && node scripts/release-browser-check.mjs && node scripts/incoming-browser-check.mjs && node scripts/admin-browser-check.mjs"
   },
   "dependencies": {
+    "@noble/hashes": "^2.0.1",
     "@sqlite.org/sqlite-wasm": "3.55.0-build1",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",

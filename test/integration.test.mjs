@@ -16,13 +16,13 @@ const config = {
   directorySources: [
     { id: "files", type: "json", url: base + "files.json" },
     {
-      id: "sheet",
-      type: "sheet",
+      id: "extra",
+      type: "json",
       load: "snapshot",
-      snapshotUrl: base + "sheet.json",
+      snapshotUrl: base + "extra.json",
     },
   ],
-  inventory: { op: "join", base: "files", enrich: ["sheet"] },
+  inventory: { op: "join", base: "files", enrich: ["extra"] },
   descriptionSources: [
     { id: "notes", type: "description-json", url: base + "notes.json" },
   ],
@@ -33,10 +33,10 @@ const files = {
     basePath: "/",
     files: [{ path: "a.mp4" }, { path: "b.mp4" }],
   },
-  [base + "sheet.json"]: {
+  [base + "extra.json"]: {
     version: 1,
     kind: "directory",
-    sourceId: "sheet",
+    sourceId: "extra",
     retrievedAt: "2026-12-09T12:00:00Z",
     records: [
       { path: "/b.mp4", metadata: { title: "Bee" } },
@@ -57,7 +57,7 @@ const fetcher = async (url) =>
     files[url] === undefined ? "missing" : JSON.stringify(files[url]),
     { status: files[url] === undefined ? 404 : 200 },
   );
-test("live inventory, Sheet snapshot, descriptions and full bake have identical membership", async () => {
+test("live inventory, JSON snapshot, descriptions and full bake have identical membership", async () => {
   const live = await loadCatalog(config, base + "vitrina/config.json", {
     fetcher,
   });
@@ -111,4 +111,5 @@ test("React TypeScript browser entry bundles for an installation", async () => {
   });
   assert.match(html, /id="root"/);
   assert.match(built.outputFiles[0].text, /createRoot/);
+  assert.doesNotMatch(built.outputFiles[0].text, /docs\.google\.com|gvizBrowser|sheetRows|doc-content/);
 });

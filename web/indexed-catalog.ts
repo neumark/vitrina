@@ -7,7 +7,7 @@ export type IndexedPage = {
   missingFolder?: true; items: IndexedItem[]; folders: Folder[]; folder?: Folder;
   total: number; page: number; pages: number; folderPage: number; folderPages: number; facets: Record<string, string[]>;
 };
-type Request = { kind: 'info' } | { kind: 'file' | 'object'; key: string; edition?: string } |
+type Request = { kind: 'info' } | { kind: 'known'; paths: string[] } | { kind: 'suggest'; query: string; folder: string } | { kind: 'file' | 'object'; key: string; edition?: string } |
   { kind: 'page'; folder: string | null; recursive: boolean; query: string; page: number; folderPage: number; filters: [string, string][] };
 
 export const objectHref = (id: string, edition?: string) =>
@@ -17,7 +17,8 @@ type Pointer = { version?: number; sqlite?: { catalogHash: string; releaseId: st
 export async function readIndexPointer(config: Config, configURL: string) {
   if (!config.catalogUrl) return null;
   const pointerUrl = new URL(config.catalogUrl, configURL);
-  const response = await fetch(pointerUrl, { signal: AbortSignal.timeout(15_000) });
+  if (pointerUrl.origin !== location.origin) throw new Error('Invalid catalog origin');
+  const response = await fetch(pointerUrl, { signal: AbortSignal.timeout(15_000), redirect: 'error', cache: 'no-store' });
   if (!response.ok) throw new Error('Configured catalog pointer is unavailable');
   const pointer = await response.json() as Pointer;
   if (!pointer.sqlite) return null;
@@ -33,14 +34,16 @@ export class IndexedCatalog {
   private readonly worker = new Worker(new URL('./fulltext-worker.js', import.meta.url), { type: 'module' });
   private readonly pending = new Map<number, (data?: { result: unknown; error?: string }) => void>();
   private id = 0;
-  constructor(private readonly pointer: NonNullable<Awaited<ReturnType<typeof readIndexPointer>>>, private readonly config: Config) {
+  onFailure?: () => void;
+  constructor(readonly pointer: NonNullable<Awaited<ReturnType<typeof readIndexPointer>>>, private readonly config: Config) {
     this.worker.onmessage = ({ data }) => this.pending.get(data.id)?.(data);
-    this.worker.onerror = () => this.close();
+    this.worker.onerror = () => this.failed();
+    this.worker.onmessageerror = () => this.failed();
   }
   request<T>(request: Request): Promise<T> {
     const id = ++this.id;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => this.close(), 20_000);
+      const timer = setTimeout(() => this.failed(), 20_000);
       this.pending.set(id, response => {
         this.pending.delete(id);
         clearTimeout(timer);
@@ -50,7 +53,12 @@ export class IndexedCatalog {
       this.worker.postMessage({ id, ...this.pointer, config: { display: this.config.display }, objects: request });
     });
   }
+  private failed() {
+    this.onFailure?.();
+    this.close();
+  }
   close() {
+    this.onFailure = undefined;
     this.worker.terminate();
     for (const settle of this.pending.values()) settle();
   }

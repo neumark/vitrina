@@ -1,14 +1,8 @@
 # Agent setup runbook
 
-1. Read the accepted spec, config reference and AGENTS.md. Inspect the intended library structure. Ask for the site name, Storage Box HTTPS URL and desired source composition only if not already provided.
-2. Use a scoped Storage Box subaccount. Verify HTTPS access and contributor SFTP/WebDAV access. Keep viewers read-only where the hosting account arrangement permits it. The app supplies no additional authorization layer.
-3. Create installation `config.json` from an example. Prefer `/vitrina/index.html` for the app and preserve the Apache index at the library root when using Apache discovery. Choose descriptive, shallow media paths and maintain OKF indexes where configured.
-4. Copy `.env.example` to `.env` and have the operator populate the username/password. `.env` is data, never a shell program. Do not source, execute, display, commit or copy it to `dist`. Do not put credentials in command arguments, URLs or browser config. The CLI uses them only for the configured Storage Box origin.
-5. Run `npm run vitrina -- check --config config.json`, then `doctor`. Public Google Sheets and published Docs are prerequisites for those adapters. Check joins with one bare file, one enriched file and an orphan row/description.
-6. Run tests and `npm run build -- --config config.json`; this installs your configuration and removes demo-only files. Snapshot selected sources or bake the whole catalog as configured. Verify description assets are localized for a full bake.
-7. Preview locally over HTTP. Check item links, search, filters, mobile layout and playback/seek behavior. A local app fetching authenticated remote storage is cross-origin; production should use same-origin hosting. Use a local demo or source snapshots for local UI checks, and verify authenticated runtime discovery on the final origin.
-8. Prepare the exact upload set. Upload app assets to its dedicated directory using SFTP/WebDAV; upload immutable `data/releases/<id>/` before updating `data/current.json`. Never use a recursive delete against contributor media. Keep the prior release available. On a host supporting rename/MOVE, upload a temporary pointer and rename it last. Do not assume separate uploads form a transaction.
-9. Deploy only within the operator's authorization. Verify the app page, the Apache root index if configured, one playable file, deep links, source refresh and baked freshness. For baked mode, confirm there are no Google/listing requests from the page. A failed pointer update should leave the old release usable.
+1. Read the spec, [configuration](configuration.md) and [incoming workflow](incoming.md). Use a scoped Storage Box subaccount with HTTPS, WebDAV and Apache directory listings. Keep the viewer under `/vitrina/` so it does not hide the root listing.
+2. Start with `examples/storagebox.config.json` and a Git repository containing `library/index.md`. Configure `.env` and operator storage as below. Use `check` and the read-only `incoming` preflight before migrating.
+3. Commit reviewed Markdown, build or prepare the matching viewer, index, review the deploy plan and activate explicitly. Verify playback, search, folder navigation and the previous release before enabling uploads.
 
 The CLI does not configure Hetzner accounts. For the manual workflow above, use your existing SFTP/WebDAV tooling; the wizard and CLI can also deploy through a configured transport after explicit approval. Never shell-source `.env` to feed a transport. A wrapper consuming `.env` must use data-only parsing like `src/node-tools.mjs` and avoid logging credentials.
 
@@ -61,9 +55,6 @@ The [quickstart](../README.md#quickstart-install-on-hetzner-storage-box) uses th
 - **HTTP 401/403:** check subaccount access and credentials with the operator; do not retry indefinitely.
 - **Hosted wizard never shows “Local project”:** check whether Chrome can load the pinned repo from GitHub. If the GitHub API returns 403 with no quota remaining, wait for the quota to reset before retrying.
 - **Not an Apache index:** an index page or login page may be replacing the listing. Verify the configured root URL.
-- **Missing Google data:** verify Sheet public readability and Doc publication; distinguish an empty source from a failed response.
 - **Empty join:** compare full library paths, including case and spaces. Do not match by basename.
-- **Slow dynamic loading:** inspect directory count and sidecar probes. Prefer shallow structure, explicit description JSON or source snapshots for large collections.
-- **MDX rejected:** remove JavaScript/props or convert the description to ordinary Markdown/HTML.
-- **Baked images point to the wrong host:** check `site.url` or provide the correct `--public-url` when baking.
-- **Browser cannot play a file:** the container/codec may be unsupported; opening/downloading remains available. Vitrina does not transcode.
+- **Search unavailable:** verify the active release pointer, worker, SQLite and WASM assets. Directory browsing does not provide search.
+- **Browser cannot play a file:** check the container and codec. The incoming processor can prepare MOV derivatives before publication.

@@ -70,6 +70,7 @@ test('CLI builds an external instance using only package assets', async () => {
   await writeFile(join(fixture, 'library/index.md'), '---\nokf_version: "0.3"\ntitle: Demo\n---\n\n- [Welcome](welcome.wav)\n');
   execFileSync('git', ['init', '-q'], { cwd: fixture });
   execFileSync('git', ['add', 'library'], { cwd: fixture });
+  execFileSync('git', ['-c','user.name=Tests','-c','user.email=test@example.invalid','commit','-qm','notes'], { cwd: fixture });
   const index = JSON.parse(execFileSync(process.execPath, [join(root, 'bin/vitrina.mjs'), 'index', '--config', 'config.json', '--out', 'dist/data'], { cwd: fixture, encoding: 'utf8', timeout: 30000 }));
   assert.equal(index.items, 1);
   assert.match(await readFile(join(fixture, 'dist/data/current.json'), 'utf8'), /browseUrl/);

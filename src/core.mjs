@@ -113,6 +113,13 @@ export function resolveRuntimeConfig(config, configURL) {
   return checkConfig(resolved);
 }
 export function checkConfig(config) {
+  // Retire third-party sources before loading even a snapshot ([VIT-47](../tickets/VIT-47.md)).
+  for (const field of ['directorySources', 'descriptionSources']) {
+    const sources = config?.[field];
+    if (!Array.isArray(sources)) continue;
+    const index = sources.findIndex(s => ['sheet', 'docs'].includes(s?.type));
+    if (index >= 0) throw new Error(`${field}[${index}]: migrate removed source to committed OKF Markdown and rebuild SQLite`);
+  }
   validate("config", config, "config");
   if (config.site.url) {
     const site = new URL(config.site.url);
@@ -142,14 +149,8 @@ export function checkConfig(config) {
       throw new Error(`Missing snapshotUrl for ${s.id}`);
   }
   for (const source of config.directorySources) {
-    if (!["apache", "sheet", "json", "okf"].includes(source.type))
+    if (!["apache", "json", "okf"].includes(source.type))
       throw new Error("Invalid directory source type");
-    if (
-      source.type === "sheet" &&
-      !source.sheetId &&
-      source.load !== "snapshot"
-    )
-      throw new Error("Sheet source requires sheetId");
     if (
       ["json", "okf"].includes(source.type) &&
       !source.url &&
@@ -158,10 +159,8 @@ export function checkConfig(config) {
       throw new Error("Source requires url");
   }
   for (const source of config.descriptionSources || []) {
-    if (!["docs", "sidecar", "description-json", "okf"].includes(source.type))
+    if (!["sidecar", "description-json", "okf"].includes(source.type))
       throw new Error("Invalid description source type");
-    if (source.type === "docs" && source.tabId)
-      throw new Error("Docs use tabName; tabId is a Sheet option");
     if (source.type !== "sidecar" && !source.url && source.load !== "snapshot")
       throw new Error("Description source requires url");
   }

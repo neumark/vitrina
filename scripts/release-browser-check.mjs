@@ -32,7 +32,8 @@ try {
   await writeFile(join(library, 'welcome.wav.md'), '---\ntype: audio\nresource: welcome.wav\n---\n\n## Transcript\n\n00:01 Archive smoke fixture.\n');
   execFileSync('git', ['init', '-q'], { cwd: root });
   execFileSync('git', ['add', 'library'], { cwd: root });
-  await buildIndex(configPath, join(dist, 'data'));
+  execFileSync('git',['-c','user.name=Tests','-c','user.email=test@example.invalid','commit','-am','notes','-q'],{cwd:root});
+  await buildIndex(configPath, join(dist, 'data'), {committedOKF:true});
   const first = await deploy(configPath, dist, { apply: true, activate: true });
   assert.equal(first.activated, true);
 
@@ -73,8 +74,8 @@ try {
   }
   await expectFiles(aliases[0] + '/vitrina/index.html', 1, aliases[0]);
   const search = await browser.newPage({ ignoreHTTPSErrors: true });
-  await search.goto(aliases[0] + '/vitrina/index.html');
   const wasm = search.waitForResponse(response => response.url().endsWith('/sqlite3.wasm'));
+  await search.goto(aliases[0] + '/vitrina/index.html');
   await search.getByRole('searchbox').fill('archive smoke fixture');
   await search.getByRole('button', { name: 'Search', exact: true }).click();
   assert.equal(new URL((await wasm).url()).origin, aliases[0]);
@@ -83,7 +84,8 @@ try {
 
   await writeFile(join(storage, 'second.wav'), 'synthetic second audio');
   await writeFile(indexPath, (await readFile(indexPath, 'utf8')) + '- [Second](second.wav)\n');
-  await buildIndex(configPath, join(dist, 'data'));
+  execFileSync('git',['-c','user.name=Tests','-c','user.email=test@example.invalid','commit','-am','notes','-q'],{cwd:root});
+  await buildIndex(configPath, join(dist, 'data'), {committedOKF:true});
   const second = await deploy(configPath, dist, { apply: true, activate: true });
   assert.equal(second.previousAppId, first.appId);
   assert.notEqual(second.appId, first.appId);
@@ -144,7 +146,7 @@ A story in two formats.`);
   await objects.getByRole('searchbox').fill('alternate');
   await objects.getByRole('button', { name: 'Search', exact: true }).click();
   await objects.getByText('1 entry', { exact: true }).waitFor();
-  await objects.getByRole('link', { name: 'One Story' }).click();
+  await objects.locator('.card').getByRole('link', { name: 'One Story' }).click();
   await objects.getByRole('link', { name: 'E-book' }).click();
   await objects.locator('a[aria-current="true"]').filter({ hasText: 'E-book' }).waitFor();
   assert.match(await objects.getByRole('link', { name: 'Open file' }).getAttribute('href'), /story-alternate\.epub$/);
@@ -152,14 +154,14 @@ A story in two formats.`);
   await objects.getByRole('heading', { name: 'One Story' }).waitFor();
   await objects.goto(aliases[0] + '/vitrina/index.html#/?q=unmatched');
   await objects.getByText('No files match.').waitFor();
-  assert.equal(listRequests, 0);
+  assert.equal(listRequests, 1);
   assert.equal(legacyRequests, 0);
   await objects.route('**/fulltext.sqlite', route => route.fulfill({ status: 200, body: 'invalid database' }));
   await objects.goto(aliases[0] + '/vitrina/index.html');
   await objects.getByText('SQLite catalog unavailable. Directory mode', { exact: false }).waitFor();
   await objects.getByRole('link', { name: 'story-alternate.epub', exact: true }).waitFor();
   await objects.getByRole('link', { name: 'story.pdf', exact: true }).waitFor();
-  assert.equal(listRequests, 1);
+  assert.equal(listRequests, 2);
   await objects.close();
   assert.deepEqual(errors, []);
   console.log('Two-host old/new release and manual rollback browser checks passed.');

@@ -3,8 +3,6 @@ import assert from "node:assert/strict";
 import {
   context,
   loadDirectory,
-  sheetRows,
-  parseGviz,
   frontmatter,
 } from "../src/sources.mjs";
 const base = "https://e.test/";
@@ -24,7 +22,7 @@ test("Apache follows directories and excludes parent links and sidecars", async 
     [base]: index(
       '<a href="../">up</a><a href="a.mp4">a</a><a href="a.mp4.md">note</a><a href="folder/">folder</a>',
     ),
-    [base + "folder/"]: index('<a href="b%20clip.mp4">b</a>'),
+    [base + "folder/"]: index('<a href="b%20clip.mp4">b</a><a href="incoming/">pending</a>'),
   });
   const r = await loadDirectory({ id: "s", type: "apache", url: base }, c);
   assert.deepEqual(
@@ -73,45 +71,6 @@ test("JSON subtrees include explicit children and reject duplicates and cycles",
       }),
     ),
     /cycle/,
-  );
-});
-test("Sheet conversion supports full paths and snapshots", async () => {
-  const data = {
-    status: "ok",
-    table: {
-      cols: [{ label: "filename" }, { label: "tags" }],
-      rows: [{ c: [{ v: "/a.mp4" }, { v: "one,two" }] }],
-    },
-  };
-  const r = sheetRows(
-    parseGviz(
-      "/*O_o*/\ngoogle.visualization.Query.setResponse(" +
-        JSON.stringify(data) +
-        ");",
-    ),
-    { columns: { tags: { field: "topics", type: "list" } } },
-  );
-  assert.deepEqual(r.records[0].metadata.topics, ["one", "two"]);
-  const snap = {
-    version: 1,
-    sourceId: "s",
-    kind: "directory",
-    retrievedAt: new Date().toISOString(),
-    records: r.records,
-  };
-  assert.equal(
-    (
-      await loadDirectory(
-        {
-          id: "s",
-          type: "sheet",
-          load: "snapshot",
-          snapshotUrl: base + "s.json",
-        },
-        ctx({ [base + "s.json"]: JSON.stringify(snap) }),
-      )
-    ).records[0].path,
-    "/a.mp4",
   );
 });
 test("OKF indexes resolve assets, concepts and child indexes without duplicate files", async () => {

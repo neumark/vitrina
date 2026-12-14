@@ -53,3 +53,19 @@ The second manual [Ubuntu browser run](https://github.com/neumark/vitrina/action
 ## First successful GitHub OIDC release — 2026-12-11
 
 [GitHub Release `v0.1.4`](https://github.com/neumark/vitrina/releases/tag/v0.1.4) ran the [tokenless publish workflow](https://github.com/neumark/vitrina/actions/runs/48853228008) through both verify and protected publish jobs successfully after the owner's environment approval. The npm publish log confirms a GitHub Actions-signed provenance statement in the transparency log. Public registry metadata reports `@neumark/vitrina@0.1.4` as `latest`, `gitHead` `34759cd5fe071558bc89271aea1d04ab597be464`, the `vitrina` bin and integrity `sha512-gPHVObW/QredfFOHS+9IroxySqVKnBenvwQsTbP2lCq8WwIJwbkRJrfdbsmZdque4zmobyFKajT3xw8qpiiMkw==`. Its attestation endpoint declares SLSA provenance v1. A fresh registry install verified the same lockfile integrity and executable link; `npm audit signatures` reported 36 verified registry signatures and 19 verified attestations across its dependencies. This verifies the actual OIDC publish path, not merely a local dry-run. No family media, instance deployment or family dependency update was performed.
+## 2026-12-14 — incoming and SQLite
+
+`node scripts/browser-upload-poc.mjs --live` loaded the locally built viewer
+in Chromium on the test subaccount origin. Real WebDAV MKCOL, PUT and MOVE
+returned 201, listings and readback returned 200, and the operator reader
+verified SHA-256. Conditional PUT and no-overwrite MOVE both returned 412
+against existing data. The first WAV probe lacked inert delivery; the final
+`.bin` payload passed. Disposable collection DELETE returned 204 and HEAD
+confirmed 404. No viewer or release was deployed to that account.
+
+`scripts/incoming-browser-check.mjs` uses a local disposable WebDAV fixture
+for nested directory selection, pending reload, two reviewed activations and
+worker recovery. `VITRINA_MEDIA_TEST=1 npm test` exercises local HEIC and MOV
+conversions and a synthetic Whisper-compatible executable for timed text and
+review. This does not measure recognition accuracy or verify a production
+model, cron host, other browser engines or a live deployment.

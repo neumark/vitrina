@@ -1,11 +1,10 @@
 // Lazy, read-only browser SQLite search worker ([VIT-21](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-21.md)).
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
-import { SQL, matchQuery, collectHits } from '../src/fulltext-query.mjs';
 import { queryObjects } from '../src/object-index.mjs';
 
 type SearchRequest = {
-  id: number; url: string; catalogHash: string; query?: string;
-  releaseId?: string; objects?: any; config?: any;
+  id: number; url: string; catalogHash: string;
+  releaseId: string; objects: any; config?: any;
 };
 const worker = self as unknown as DedicatedWorkerGlobalScope;
 let active: { url: string; hash: string; db: any } | null = null;
@@ -14,7 +13,7 @@ let sqlitePromise: ReturnType<typeof sqlite3InitModule> | null = null;
 async function database(url: string, hash: string) {
   if (active?.url === url && active.hash === hash) return active.db;
   if (new URL(url, worker.location.href).origin !== worker.location.origin) throw new Error('Cross-origin full-text database');
-  const response = await fetch(url, { credentials: 'same-origin' });
+  const response = await fetch(url, { credentials: 'same-origin', redirect: 'error' });
   if (!response.ok || Number(response.headers.get('content-length') || 0) > 64 * 1024 * 1024) throw new Error('Full-text database unavailable');
   const chunks = [];
   let length = 0;
@@ -42,6 +41,7 @@ async function database(url: string, hash: string) {
     db.checkRc(sqlite3.capi.sqlite3_deserialize(db.pointer!, 'main', pointer, bytes.length, bytes.length, sqlite3.capi.SQLITE_DESERIALIZE_FREEONCLOSE));
     if (db.selectValue('SELECT value FROM meta WHERE key=?', 'catalog_hash') !== hash) throw new Error('Full-text release mismatch');
     db.exec('PRAGMA query_only=ON');
+    if (db.selectValue('PRAGMA quick_check') !== 'ok') throw new Error('SQLite integrity check failed');
   } catch (error) { db.close(); throw error; }
   active?.db.close();
   active = { url, hash, db };
@@ -49,19 +49,11 @@ async function database(url: string, hash: string) {
 }
 
 worker.addEventListener('message', async (event: MessageEvent<SearchRequest>) => {
-  const { id, url, catalogHash, query, releaseId, objects, config } = event.data;
+  const { id, url, catalogHash, releaseId, objects, config } = event.data;
   try {
-    if (objects) {
-      const db = await database(url, catalogHash);
-      if (db.selectValue('SELECT value FROM meta WHERE key=?', 'object_release') !== releaseId ||
-        db.selectValue('SELECT value FROM meta WHERE key=?', 'object_format') !== '1') throw new Error('Object release mismatch');
-      worker.postMessage({ id, result: queryObjects(db, objects, config) });
-      return;
-    }
-    const match = matchQuery(query);
-    if (!match) { worker.postMessage({ id, results: [] }); return; }
     const db = await database(url, catalogHash);
-    const rows = db.exec({ sql: SQL, bind: [match], rowMode: 'object', returnValue: 'resultRows' });
-    worker.postMessage({ id, results: collectHits(rows, 20) });
+    if (db.selectValue('SELECT value FROM meta WHERE key=?', 'object_release') !== releaseId ||
+      db.selectValue('SELECT value FROM meta WHERE key=?', 'object_format') !== '1') throw new Error('Object release mismatch');
+    worker.postMessage({ id, result: queryObjects(db, objects, config) });
   } catch { worker.postMessage({ id, error: 'Full-text search unavailable' }); }
 });

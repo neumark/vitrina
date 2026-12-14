@@ -55,6 +55,7 @@ export function authenticatedFetch(
         redirect: "manual",
       });
       if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+      if (options.redirect === "error") throw new Error("Unexpected source redirect");
       const next = new URL(response.headers.get("location"), url);
       if (authenticated && next.origin !== origin)
         throw new Error("Authenticated redirect outside storage origin");

@@ -29,6 +29,9 @@ test('a 5k-entry SQLite catalog bounds results and preserves a group when its de
     assert.equal(queryObjects(adapter, { ...request, filters: [['tags', 'book']] }, config).total, 1);
     assert.equal(queryObjects(adapter, { ...request, folder: '/' }, config).folders.length, 24);
     const match = queryObjects(adapter, { ...request, query: 'corrected' }, config);
+    assert.deepEqual(queryObjects(adapter,{kind:'known',paths:[sibling,'/books/','/new.wav','/collection-49/file-4999.pdf']}).sort(),
+      ['/books/','/collection-49/file-4999.pdf',sibling]);
+    assert.equal(queryObjects(adapter,{kind:'suggest',query:'corr',folder:'/books/'}).at(0).objectId,'my-book');
     assert.equal(match.total, 1);
     assert.equal(match.items[0].objectId, 'my-book');
     const book = queryObjects(adapter, { kind: 'object', key: 'my-book' });

@@ -1,6 +1,8 @@
 # Vitrina
 
-A configurable media library for Hetzner Storage Box. Contributors upload with SFTP or WebDAV; viewers browse, search and play files in a static app. Configure Apache listings, public Google Sheets, JSON subtree manifests or OKF indexes as inventories, then add descriptions from Google Docs, sidecars or JSON.
+A static media library for Hetzner Storage Box. Commit OKF Markdown in Git and publish a SQLite index for browsing and search. [Browser uploads](docs/incoming.md) go to a collection’s `incoming/` queue for offline processing.
+
+**Source checkout:** these changes require a matching new CLI and viewer build. The pinned 0.3.0 release below predates browser uploads.
 
 ## Quickstart: install on Hetzner Storage Box
 
@@ -128,13 +130,13 @@ npx --no-install vitrina index --config config.json --out dist/data --dry-run
 npx --no-install vitrina index --config config.json --out dist/data
 ```
 
-`index` reads the configured physical storage via SSH/rsync (or a local test transport), joins Git-owned OKF, and strictly fails on missing child indexes or incomplete inventory. It writes versioned `catalog.json`, `browse.json`, `suggestions.json`, optional `fulltext.sqlite`, and a local `data/current.json` pointer last; it also sets `catalogUrl` in staged `dist/config.json`. It **does not upload or activate** any of these assets. Direct media and unindexed files remain in the physical inventory. The current CLI supports this family-style physical+OKF composition; other source combinations remain supported by the older `bake` command.
+`index` inventories storage and joins it to the committed `library/` Markdown. It writes immutable SQLite data and compatibility artifacts locally, then updates the staged pointer. The viewer never searches those JSON artifacts. Use `fullText.transcripts: true` to include reviewed transcript passages.
 
 `vitrina deploy --config config.json --out dist` is a read-only remote dry-run listing exact immutable app/data destinations. `--apply` uploads and verifies only those versioned assets, leaving the live page unchanged. `--apply --activate` additionally publishes a tiny host-neutral `/vitrina/index.html` entry point **last**; each immutable app config points to its own immutable data pointer, so a prior app does not silently load a new incompatible catalog. The activation rechecks the previous entry and attempts to restore it if verification fails. It requires `site.basePath`; a legacy instance may use `--app-path` for staging but not activation. Do not treat staging alone as deployment. No family site activation has been performed. The remote transport uses `operator.storage` without a required SMB mount or `--delete`.
 
 After a successful activation, the result records `previousAppId` when the prior entry was a Vitrina release. `vitrina rollback --config config.json --app-id HEX24` is a read-only check of the retained app, pinned data and release hashes; `--apply` switches the entry back only after verification. Both release directories remain in place. Synthetic Playwright tests open old and new releases and the rollback under two host aliases. This is not a substitute for checking authenticated playback on a real Storage Box site.
 
-`index` refuses untracked `library/*.md` in a Git instance, so review and stage new OKF before building a release. `deploy --apply --activate` rechecks tracked Markdown against the reviewed remote baseline, publishes changed notes leaf-first, then switches the live entry page last. `--apply` without activation stages only immutable assets and does not publish OKF. Concurrent remote editors can still race a compare-before-write; a drift error stops activation for reconciliation. The family can also use its separate `scripts/publish-okf.mjs` for a reviewed metadata-only update.
+`index` reads only committed Markdown; review and commit new OKF before building a release. `deploy --apply --activate` rechecks tracked Markdown against the reviewed remote baseline, publishes changed notes leaf-first, then switches the live entry page last. `--apply` without activation stages only immutable assets and does not publish OKF. Concurrent remote editors can still race a compare-before-write; a drift error stops activation for reconciliation. The family can also use its separate `scripts/publish-okf.mjs` for a reviewed metadata-only update.
 
 ## Set up your library
 
@@ -144,7 +146,7 @@ Copy `examples/storagebox.config.json` to your own `config.json` and replace the
 
 ```sh
 npm run vitrina -- check --config config.json
-npm run vitrina -- doctor --config config.json
+npm run vitrina -- doctor --config config.json --base-url https://YOUR-HOST/
 npm run build -- --config config.json
 ```
 
@@ -158,36 +160,9 @@ The React app supports system, light and dark themes with a saved preference. Le
 
 The home page shows literal collection folders derived from the complete catalog, with child-folder counts and breadcrumbs. “All files” and global search stay flat and include metadata-free items. Folder-scoped search is labeled, shareable and offers a “Search all files” escape; no Storage Box folders are created or renamed by browsing.
 
-## Choose membership explicitly
+## Browser contributions
 
-```json
-{"op":"join","base":"storage","enrich":["sheet"]}
-```
-
-This keeps only files listed by `storage`, adding matching Sheet fields. Missing rows are fine; Sheet-only paths are ignored.
-
-```json
-{"op":"union","sources":["storage","sheet"]}
-```
-
-This includes paths from either source. A Sheet-only entry can be stale; Vitrina does not issue a HEAD request for every file. Detailed descriptions never create inventory entries.
-
-Later sources override explicitly supplied metadata fields; arrays replace and nullable nulls clear. The first available detailed description wins. Sidecars append their suffix: `lesson.mp4.md`, not `lesson.md`.
-
-## Snapshot a source or bake everything
-
-```sh
-npm run vitrina -- snapshot --config config.json --source sheet --out dist/data/sheet.json
-npm run vitrina -- bake --config config.json --out dist/data
-```
-
-A source snapshot is selected with `load: "snapshot"` and `snapshotUrl` on that source; the rest of the site can remain dynamic. `snapshot` always reads the original live source definition, so retain its URL or Sheet ID in config.
-
-A full bake writes `data/releases/<id>/catalog.json`, localized description images, and `data/current.json`. Set `catalogUrl: "data/current.json"` in the deployed config to use it. If needed, pass `--public-url https://YOUR-HOST/vitrina/data/` to the bake command. The default is `data/` next to `site.url`. Files are read at their existing media URLs; videos are never copied into the app build.
-
-When `fullText: { "transcripts": true }` is configured, bake also emits a release-bound `fulltext.sqlite` with FTS5 passages from descriptions and supplied transcripts. It requires a Node runtime with `node:sqlite` at bake time. The browser loads SQLite WASM and the database **only after a submitted search**; ordinary browsing and compact type-ahead do not fetch transcript text. The packaged build includes the worker, WASM and its license; deploy all three alongside the app and the immutable data release. Search snippets are rendered as text and supplied timecodes can seek without autoplay. A complete inventory and pointer/asset publication are separate deploy responsibilities.
-
-A failed bake preserves the previous pointer. `--allow-degraded` permits missing enrichments/descriptions with diagnostics; inventory failures always stop publication. Upload immutable release directories first and the pointer last. The CLI writes local artifacts; deployment to your Storage Box remains an explicit SFTP/WebDAV operation.
+See [the incoming runbook](docs/incoming.md) for migration, hosting checks, opt-in, cron processing, and recovery. The **Upload** control appears only in unfiltered physical directory views. Pending files are visible there before they are searchable.
 
 ## Formats and checks
 
@@ -202,4 +177,4 @@ npm run test:browser
 
 The browser check uses Playwright Chromium (`npx playwright install chromium` if needed). See [verification](docs/verification.md) for what was run in the development environment and what remains an installation smoke test.
 
-MIT licensed. The architecture and Google-source integration patterns derive from the owner's BJJ app; Vitrina contains no BJJ-specific config or recordings.
+MIT licensed.

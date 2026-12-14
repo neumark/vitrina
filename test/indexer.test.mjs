@@ -11,6 +11,11 @@ import { buildInstallation } from '../src/build.mjs';
 import { deploy, deployTransport } from '../src/deploy.mjs';
 import { DatabaseSync } from 'node:sqlite';
 
+function commitLibrary(root) {
+  execFileSync('git',['add','library'],{cwd:root});
+  execFileSync('git',['-c','user.name=Tests','-c','user.email=test@example.invalid','commit','-qm','Reviewed OKF'],{cwd:root});
+}
+
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'vitrina-index-'));
   await mkdir(join(root, 'storage/family'), { recursive: true });
@@ -31,6 +36,8 @@ async function fixture() {
   await writeFile(join(root, 'library/family/index.md'), '# Family\n\n- [Video](%C3%A1rv%C3%ADz%20100%25.mp4.md)\n- [Ghost](ghost.mp4.md)\n');
   await writeFile(join(root, 'library/family/árvíz 100%.mp4.md'), '---\ntype: Video\ntitle: Family video\ntags: [reunion]\nresource: "%C3%A1rv%C3%ADz%20100%25.mp4"\n---\n\n## Transcript\n\n00:01 Hello family\n');
   await writeFile(join(root, 'library/family/ghost.mp4.md'), '---\ntype: Video\nresource: ghost.mp4\n---\n');
+  execFileSync('git',['init','-q'],{cwd:root});
+  commitLibrary(root);
   return { root, config };
 }
 
@@ -62,6 +69,7 @@ test('missing referenced OKF or symlinked inventory refuses to replace prior poi
   await mkdir(out);
   await writeFile(join(out, 'current.json'), '{"previous":true}\n');
   await writeFile(join(root, 'library/family/index.md'), '# Family\n\n- [Missing](missing/)\n');
+  commitLibrary(root);
   await assert.rejects(buildIndex(join(root, 'config.json'), out), /missing|HTTP 404|incomplete/i);
   assert.equal(await readFile(join(out, 'current.json'), 'utf8'), '{"previous":true}\n');
   const unsafe = await fixture();
@@ -70,20 +78,19 @@ test('missing referenced OKF or symlinked inventory refuses to replace prior poi
 });
 
 test('rsync listing parser preserves encoded-looking literal names and rejects partial HTML', () => {
+  assert.deepEqual(parseRsyncListing('-rw-r--r--            1 2026/12/10 08:02:01 family/incoming/test.mp4'), []);
   const listing = 'drwxr-xr-x           10 2026/12/10 08:02:01 .\n-rw-r--r--          123 2026/12/10 08:02:01 family/árvíz 100%.mp4\n';
   assert.deepEqual(parseRsyncListing(listing), ['/family/árvíz 100%.mp4']);
   assert.throws(() => parseRsyncListing('<html>login</html>'), /Unrecognized/);
   assert.throws(() => parseRsyncListing('lrwxrwxrwx            1 2026/12/10 08:02:01 family/link.mp4'), /Symlink/);
 });
 
-test('a Git instance rejects untracked OKF that deploy would not publish', async () => {
-  const { root } = await fixture();
-  execFileSync('git', ['init', '-q'], { cwd: root });
-  execFileSync('git', ['add', 'library'], { cwd: root });
-  await writeFile(join(root, 'library/family/new.md'), '# New unreviewed note\n');
-  await assert.rejects(buildIndex(join(root, 'config.json'), join(root, 'dist/data'), { dryRun: true }), /untracked OKF/);
-  execFileSync('git', ['add', 'library/family/new.md'], { cwd: root });
-  assert.equal((await buildIndex(join(root, 'config.json'), join(root, 'dist/data'), { dryRun: true })).items, 2);
+test('a Git instance never indexes uncommitted notes or publishes from a worktree', async () => {
+  const {root}=await fixture();
+  const path=join(root,'config.json'), out=join(root,'dist/data');
+  await writeFile(join(root,'library/family/new.md'),'# New unreviewed note\n');
+  await assert.rejects(buildIndex(path,out,{committedOKF:false}),/requires committed OKF/);
+  assert.equal((await buildIndex(path,out,{dryRun:true})).dirtyOKF,true);
 });
 
 test('a committed index records and publishes the same OKF tree despite staged and unrelated edits', async () => {
@@ -96,9 +103,6 @@ test('a committed index records and publishes the same OKF tree despite staged a
   await buildInstallation({ configPath, out: dist });
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
   const commit = message => git('-c', 'user.name=Vitrina test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', message);
-  git('init', '-q');
-  git('add', 'library');
-  commit('Reviewed OKF');
   const indexedCommit = git('rev-parse', 'HEAD'), tree = git('rev-parse', 'HEAD:library');
   const name = 'library/family/árvíz 100%.mp4.md';
   const reviewed = await readFile(join(root, name), 'utf8');

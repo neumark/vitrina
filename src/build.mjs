@@ -63,7 +63,11 @@ export async function buildInstallation({ configPath, out = 'dist' } = {}) {
       await rm(join(output, name), { force: true });
     await writeBrowserConfig(config, configPath, output);
   } else {
-    await cp(asset('../examples/demo'), output, { recursive: true });
+    const demo = asset('../examples/demo/config.json');
+    await cp(join(dirname(demo), 'welcome.wav'), join(output, 'welcome.wav'));
+    await writeBrowserConfig(checkConfig(JSON.parse(await readFile(demo, 'utf8'))), demo, output);
+    const { buildIndex } = await import('./indexer.mjs');
+    await buildIndex(demo, join(output, 'data'), { committedOKF: true });
   }
   return { out: output, configured: Boolean(config) };
 }

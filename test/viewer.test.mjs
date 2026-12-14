@@ -1,11 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  renderCatalog,
   renderItem,
   itemHref,
   route,
-  filterItems,
 } from "../src/viewer.mjs";
 const config = {
   libraryUrl: "https://e.test/",
@@ -16,15 +14,7 @@ const items = Array.from({ length: 30 }, (_, i) => ({
   metadata: { lesson: `Lesson ${i}`, group: i % 2 ? "A" : "B" },
   provenance: {},
 }));
-test("viewer uses custom roles, escapes metadata and paginates results", () => {
-  const html = renderCatalog({ items }, config, new URLSearchParams());
-  assert.equal((html.match(/<article/g) || []).length, 24);
-  assert.match(html, /Lesson 0/);
-  assert.match(html, /Next/);
-  assert.equal(
-    filterItems(items, new URLSearchParams("f:group=A"), config).length,
-    15,
-  );
+test("viewer escapes custom metadata", () => {
   assert.match(
     renderItem(
       { ...items[0], metadata: { lesson: "<script>bad</script>" } },

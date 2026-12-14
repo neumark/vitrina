@@ -64,21 +64,7 @@ test("sidecars use full filename and first available description wins", async ()
   assert.match(r.items[0].description.html, /Hello/);
   assert.doesNotMatch(r.items[0].description.html, /Later/);
 });
-test("Doc headings and JSON descriptions attach only to inventory paths", async () => {
-  const files = {
-    [base + "doc"]:
-      '<div class="doc-content"><h2>/a.mp4</h2><p>A note</p><h2>/ghost.mp4</h2><p>Ghost</p></div>',
-  };
-  const source = { id: "d", type: "docs", url: base + "doc" };
-  assert.equal((await descriptionRecords(source, ctx(files))).length, 2);
-  const r = await attachDescriptions(
-    [{ path: "/a.mp4", metadata: {}, provenance: {} }],
-    [source],
-    ctx(files),
-  );
-  assert.equal(r.items.length, 1);
-  assert.match(r.items[0].description.text, /A note/);
-  assert.doesNotMatch(r.items[0].description.text, /Ghost/);
+test("JSON descriptions attach to inventory paths", async () => {
   const j = {
     version: 1,
     basePath: "/",
@@ -90,25 +76,6 @@ test("Doc headings and JSON descriptions attach only to inventory paths", async 
     ctx({ [base + "notes.json"]: JSON.stringify(j) }),
   );
   assert.match(jr.items[0].description.html, /<strong>JSON/);
-});
-
-test("Doc tab selection stops descriptions at the next tab boundary", async () => {
-  const html =
-    '<div class="doc-content"><p id="tab-a" class="tab">A</p><h2>/a.mp4</h2><p>First</p><p id="tab-b" class="tab">B</p><p>Other tab introduction</p><h2>/b.mp4</h2><p>Second</p></div>';
-  const records = await descriptionRecords(
-    { id: "doc", type: "docs", url: base + "doc", tabName: "A" },
-    ctx({ [base + "doc"]: html }),
-  );
-  assert.equal(records.length, 1);
-  assert.match(records[0].content, /First/);
-  assert.doesNotMatch(records[0].content, /Other tab/);
-  await assert.rejects(
-    descriptionRecords(
-      { id: "doc", type: "docs", url: base + "doc", tabName: "Absent" },
-      ctx({ [base + "doc"]: html }),
-    ),
-    /tab not found/,
-  );
 });
 
 test("a failing description source cannot partially win over a complete fallback", async () => {
