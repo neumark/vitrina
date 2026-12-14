@@ -194,8 +194,8 @@ export function checkConfig(config) {
   };
   for (const mode of ['light', 'dark']) {
     const defaults = mode === 'light'
-      ? { background: '#f5f7fb', text: '#17202a', accent: '#2459b8' }
-      : { background: '#10151d', text: '#edf2fa', accent: '#86c3ff' };
+      ? { background: '#e9f0ee', text: '#12332d', accent: '#12332d' }
+      : { background: '#0f1f1c', text: '#e6f0ed', accent: '#bfe3d8' };
     const overrides = colors.light || colors.dark ? colors[mode] || {} : mode === 'light' ? colors : {};
     const palette = { ...defaults, ...overrides };
     if (contrast(palette.background, palette.text) < 4.5 || contrast(palette.background, palette.accent) < 4.5)

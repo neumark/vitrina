@@ -60,7 +60,7 @@ export async function buildFulltext(catalog, config, output, okf, objects) {
         count++;
       }
     }
-    if (objects) writeObjects(db, catalog, objects.groups, config);
+    if (objects) writeObjects(db, catalog, objects.groups, config, objects.labels);
     db.exec('COMMIT');
     db.exec('PRAGMA user_version=1; VACUUM;');
     if (db.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') throw new Error('Full-text database failed integrity check');

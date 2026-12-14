@@ -3,11 +3,6 @@
   "version": 1,
   "site": {
     "name": "Vitrina demo",
-    "colors": {
-      "background": "#f5f7fb",
-      "text": "#17202a",
-      "accent": "#2459b8"
-    },
     "basePath": "/"
   },
   "libraryUrl": "/",

@@ -13,6 +13,7 @@ import { buildFulltext } from './fulltext.mjs';
 import { atomicJSON } from './node-tools.mjs';
 import { loadOperatorConfig } from './operator.mjs';
 import { readCommittedOKF } from './committed-okf.mjs';
+import { folderLabels } from './folder-labels.mjs';
 
 const origin = 'https://inventory.invalid/';
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
@@ -150,7 +151,7 @@ export async function buildIndex(configPath = 'config.json', out = 'dist/data', 
     await atomicJSON(join(release, 'suggestions.json'), await buildSuggestions(catalog, original));
     const folders = buildFolders(catalog.items);
     await atomicJSON(join(release, 'browse.json'), { version: 1, catalogHash: hash, folders: [...folders.values()].map(folder => ({ path: folder.path, name: folder.name, count: folder.count, direct: folder.direct.map(item => item.path), children: [...folder.children] })) });
-    await buildFulltext(catalog, original, join(release, 'fulltext.sqlite'), okf, { groups, releaseId: id });
+    await buildFulltext(catalog, original, join(release, 'fulltext.sqlite'), okf, { groups, releaseId: id, labels: folderLabels(committed) });
     await atomicJSON(stagedConfig, { ...publicConfig, catalogUrl });
     await atomicJSON(join(output, 'current.json'), { version: 1,
       catalogUrl: `releases/${id}/catalog.json`, suggestionsUrl: `releases/${id}/suggestions.json`, browseUrl: `releases/${id}/browse.json`,

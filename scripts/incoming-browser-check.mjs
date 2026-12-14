@@ -125,11 +125,11 @@ try {
     await route.continue().catch(() => {});
   });
   await page.goto(entry);
-  await page.getByText('Existing recording', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Upload', exact: true }).focus();
+  await page.locator('.card').getByText('Existing recording', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Add files', exact: true }).focus();
   await page.keyboard.press('Enter');
-  await page.getByLabel('Directory', { exact: true }).waitFor();
-  await page.getByRole('link', { name: 'Trips' }).click();
+  await page.getByLabel('Choose a folder', { exact: true }).waitFor();
+  await page.locator('.shelf').getByRole('link', { name: 'Trips' }).click();
   await page.getByText('first.wav', { exact: true }).waitFor();
   release();
   await page.unroute(origin + '/');
@@ -138,22 +138,22 @@ try {
   await writeFile(join(folder, 'Day 1/arrival.wav'), audio);
   await writeFile(join(folder, 'last.wav'), audio);
   async function send(label, files, expected) {
-    await page.getByRole('button', { name: 'Upload', exact: true }).click();
+    await page.getByRole('button', { name: 'Add files', exact: true }).click();
     await page.getByLabel(label, { exact: true }).setInputFiles(files);
-    await page.getByText('Submit upload', { exact: true }).click();
+    await page.getByRole('button', { name: 'Upload', exact: true }).click();
     await page.locator('.pending').getByText(expected, { exact: true }).waitFor();
     await page.reload();
     await page.locator('.pending').getByText(expected, { exact: true }).waitFor();
   }
-  await send('Directory', folder, 'Summer 100%/Day 1/arrival.wav');
+  await send('Choose a folder', folder, 'Summer 100%/Day 1/arrival.wav');
   assert.equal(await page.getByText('outside.wav').count(), 0);
   await page.getByRole('link', { name: 'Library', exact: true }).click();
   await page.getByText('outside.wav', { exact: true }).waitFor();
-  await send('Files', { name: 'solo.wav', mimeType: 'audio/wav', buffer: audio }, 'solo.wav');
+  await send('Choose files', { name: 'solo.wav', mimeType: 'audio/wav', buffer: audio }, 'solo.wav');
   const before = requests.length;
   await page.getByRole('searchbox').fill('arrival');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
-  await page.getByText('No files match.').waitFor();
+  await page.getByText('No files match.', { exact: false }).waitFor();
   assert.deepEqual(
     requests.slice(before).filter((r) => r.endsWith('/')),
     [],
@@ -175,18 +175,18 @@ try {
       JSON.stringify(published),
     );
   }
-  await page.getByText('No files match.').waitFor();
+  await page.getByText('No files match.', { exact: false }).waitFor();
   await page.goto(entry + '#/?q=arrival');
-  await page.getByText('/Trips/Summer 100%/Day 1/arrival.wav', { exact: true }).waitFor();
+  await page.locator('.card a[href="#/file?path=' + encodeURIComponent('/Trips/Summer 100%/Day 1/arrival.wav') + '"]').waitFor();
   await page.goto(entry + '#/?q=solo');
-  await page.getByText('/solo.wav', { exact: true }).waitFor();
+  await page.locator('.card a[href="#/file?path=%2Fsolo.wav"]').waitFor();
   await page.route('**/current.json', (r) => r.fulfill({ json: { version: 1 } }));
   await page.reload();
   await page.getByLabel('Search unavailable').waitFor();
   assert.equal(await page.locator('.card').count(), 0);
   await page.unroute('**/current.json');
-  await page.getByRole('button', { name: 'Refresh collection' }).click();
-  await page.getByText('/solo.wav', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Check for new files' }).click();
+  await page.locator('.card a[href="#/file?path=%2Fsolo.wav"]').waitFor();
   await page.evaluate(() => window.testWorker.dispatchEvent(new ErrorEvent('error')));
   await page.getByLabel('Search unavailable').waitFor();
   assert.equal(await page.locator('.card').count(), 0);
@@ -197,8 +197,8 @@ try {
   await page.getByRole('link', { name: 'Browse collection', exact: true }).click();
   await page.getByText('Directory listing unavailable or incomplete.').waitFor();
   await page.getByText('Pending uploads unavailable or incomplete.').waitFor();
-  await page.getByRole('button', { name: 'Refresh collection' }).click();
-  await page.getByText('Existing recording', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Check for new files' }).click();
+  await page.locator('.card').getByText('Existing recording', { exact: true }).waitFor();
   await page.route(origin + '/incoming/', (route) =>
     route.fulfill({ status: 200, body: '<title>Index of /incoming/</title><a href="loose.wav">entry</a>' }),
   );
