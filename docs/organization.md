@@ -24,7 +24,7 @@ description: Recordings and notes from our workshops.
 - [Workshops](workshops/) - Recordings organized by topic.
 ```
 
-A child `index.md` has no frontmatter:
+A child `index.md` has no frontmatter. The viewer shows its first heading as the collection's name and a paragraph directly below that as its introduction:
 
 ```markdown
 # Workshops

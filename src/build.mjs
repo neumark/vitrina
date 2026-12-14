@@ -54,7 +54,16 @@ export async function buildInstallation({ configPath, out = 'dist' } = {}) {
   await cp(require.resolve('@sqlite.org/sqlite-wasm/sqlite3.wasm'), join(output, 'sqlite3.wasm'));
   await cp(join(dirname(require.resolve('@sqlite.org/sqlite-wasm/package.json')), 'LICENSE.md'), join(output, 'sqlite3.LICENSE.md'));
   await cp(asset('../web/index.html'), join(output, 'index.html'));
-  await cp(asset('../web/style.css'), join(output, 'style.css'));
+  // The typeface travels inside the stylesheet, so the release file list stays the same ([VIT-58](../tickets/VIT-58.md)).
+  await build({
+    entryPoints: [asset('../web/style.css')],
+    bundle: true,
+    loader: { '.woff2': 'dataurl' },
+    // The font's licence requires its text to accompany every copy.
+    banner: { css: `/*!\n${await readFile(asset('../web/fonts/OFL.txt'), 'utf8')}*/` },
+    outfile: join(output, 'style.css'),
+    minify: true,
+  });
   for (const name of ['favicon-16.png', 'favicon-32.png', 'apple-touch-icon.png'])
     await cp(asset('../web/' + name), join(output, name));
   await cp(asset('../schemas'), join(output, 'schemas'), { recursive: true });

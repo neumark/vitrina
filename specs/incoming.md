@@ -66,7 +66,7 @@ are flagged as unmanaged pending entries, not assumed ready.
 
 ## 3. Upload from a directory
 
-Offer **Upload → Files / Directory** on home and physical collection views
+Offer **Add files → Choose files / Choose a folder** on home and physical collection views
 when configured. Show the destination before confirmation. Root targets
 `/incoming/`; `/Trips/` targets `/Trips/incoming/`. Paths are relative to the
 library root, not the deployed app. Never infer destinations from search,

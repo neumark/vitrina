@@ -1,14 +1,20 @@
-// Browser-side connection to the primary SQLite catalog ([VIT-43](../tickets/VIT-43.md)).
+// Browser-side connection to the primary SQLite catalog ([VIT-43](../tickets/VIT-43.md), [VIT-59](../tickets/VIT-59.md)).
 import type { Config, FullTextHit, Item } from '../src/ui-model.ts';
 
-export type IndexedItem = Item & { objectId?: string; browseFolder?: string; editions?: { path: string; label?: string }[]; hit?: FullTextHit };
-type Folder = { path: string; name: string; count: number };
+export type IndexedItem = Item & { objectId?: string; browseFolder?: string; editions?: { path: string; label?: string }[]; hit?: FullTextHit; trail?: Trail; folderTitle?: string };
+export type Kind = 'video' | 'photo' | 'audio' | 'tree' | 'document';
+export type Trail = { path: string; title: string }[];
+export type Folder = { path: string; name: string; count: number; title: string; about: string };
+export type Collection = Folder & { kinds: Partial<Record<Kind, number>>; items: IndexedItem[] };
+export type HomePage = { collections: Collection[]; total: number };
+export type CollectionsPage = { groups: { path: string; title: string; count: number; collections: Collection[] }[]; total: number; page: number; pages: number; loose: number };
+export type TranscriptLine = { startMs: number | null; text: string };
 export type IndexedPage = {
-  missingFolder?: true; items: IndexedItem[]; folders: Folder[]; folder?: Folder;
+  missingFolder?: true; items: IndexedItem[]; folders: Collection[]; folder?: Folder; trail: Trail; kinds: Partial<Record<Kind, number>>;
   total: number; page: number; pages: number; folderPage: number; folderPages: number; facets: Record<string, string[]>;
 };
-type Request = { kind: 'info' } | { kind: 'known'; paths: string[] } | { kind: 'suggest'; query: string; folder: string } | { kind: 'file' | 'object'; key: string; edition?: string } |
-  { kind: 'page'; folder: string | null; recursive: boolean; query: string; page: number; folderPage: number; filters: [string, string][] };
+type Request = { kind: 'info' } | { kind: 'home' } | { kind: 'collections'; query: string; page: number } | { kind: 'transcript'; path: string } | { kind: 'known'; paths: string[] } | { kind: 'suggest'; query: string; folder: string } | { kind: 'file' | 'object'; key: string; edition?: string } |
+  { kind: 'page'; folder: string | null; recursive: boolean; query: string; page: number; folderPage: number; filters: [string, string][]; type?: string; within?: string };
 
 export const objectHref = (id: string, edition?: string) =>
   '#/object?' + new URLSearchParams(edition ? { id, edition } : { id });

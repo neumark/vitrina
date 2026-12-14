@@ -1,4 +1,4 @@
-// Real-browser smoke test including lazy transcript search ([VIT-7](../tickets/VIT-7.md), [VIT-21](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-21.md)).
+// Real-browser smoke test including lazy transcript search ([VIT-7](../tickets/VIT-7.md), [VIT-57](../tickets/VIT-57.md), [VIT-21](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-21.md)).
 import { chromium } from "playwright";
 import { createServer } from "node:http";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
@@ -40,6 +40,7 @@ demo.items[0].description.html+='<script>window.__vitrinaAttack=true</script><im
 demo.items.push({path:'/family-events/reunion/portrait.jpg',metadata:{title:'Family portrait'}},{path:'/family-events/reunion/program.pdf',metadata:{}});
 await fixture(demo,'browse-test');
 await fixture(fulltextCatalog,release);
+await fixture({...demo, items:['/lake/boat.jpg','/lake/letter.pdf','/trees/oak.jpg'].map(path=>({path,metadata:{}}))},'two-collections');
 await fixture({...demo, items:['Sample','Broken'].map(name=>({path:`/${name} tree.ged`,metadata:{}}))},'ged');
 const largeRelease = 'fulltext-large', largeDir = join(data, 'releases', largeRelease);
 await mkdir(largeDir, { recursive: true });
@@ -112,6 +113,21 @@ try {
   await page.goto(origin);
   await page.locator('.card').waitFor();
   assert.equal(await page.locator(".card").count(), 1);
+  const main = page.getByRole('navigation', { name: 'Main' });
+  // The lit case shows one collection at a time and links to its files.
+  const onShow = page.locator('.case');
+  await onShow.getByRole('heading', { name: 'reunion' }).waitFor();
+  assert.equal(await onShow.getByRole('link', { name: 'Family portrait, Photo' }).getAttribute('href'), '#/file?path=%2Ffamily-events%2Freunion%2Fportrait.jpg');
+  await main.getByRole('link', { name: 'Collections' }).click();
+  await page.getByRole('searchbox', { name: 'Find a collection' }).fill('zzz');
+  await page.getByRole('heading', { name: 'No collection has that name' }).waitFor();
+  await page.getByRole('searchbox', { name: 'Find a collection' }).fill('REÚN');
+  await page.locator('.folder-card').getByRole('link', { name: 'reunion' }).waitFor();
+  await page.getByRole('button', { name: 'List' }).click();
+  await page.reload();
+  await page.locator('.collection-list').getByRole('link', { name: 'reunion' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'List' }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('.folder-card').count(), 0);
   await page.getByRole('link', { name: 'family-events' }).click();
   await page.getByRole('link', { name: /All files under this folder/ }).click();
   await page.waitForURL(/all=1/);
@@ -127,16 +143,17 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.folder-card').length === 0);
   assert.equal(await page.locator('.folder-card').count(), 0);
   await page.getByRole('link', { name: 'Clear' }).click();
-  await page.getByRole('link', { name: 'family-events' }).click();
-  await page.getByRole('link', { name: 'reunion' }).click();
+  await page.locator('.shelf').getByRole('link', { name: 'reunion' }).click();
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Library' }).waitFor();
   await page.locator('.card').first().waitFor();
   assert.equal(await page.locator('.card').count(), 2);
+  await page.getByRole('link', { name: 'Photos (1)' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.card').length === 1);
   await page.getByRole('link', { name: 'Family portrait' }).click();
   assert.match(page.url(), /\/file\?path=/);
   await page.waitForFunction(() => document.activeElement?.id === 'content');
-  await page.getByRole('link', { name: 'All files' }).click();
-  await page.locator('.folder-card').waitFor();
+  await page.locator('#site-name').click();
+  await page.locator('.shelf').waitFor();
   await page.getByRole('searchbox').fill('small');
   await page.locator('.suggestions a').waitFor();
   assert.match(await page.locator('.suggestions a').first().innerText(), /A small beginning/);
@@ -157,13 +174,14 @@ try {
     /Welcome to Vitrina/,
   );
   assert.equal(await page.evaluate(() => window.__vitrinaAttack), undefined);
+  assert.equal(await page.locator('.transcript').count(), 0);
   assert.equal(await page.locator('.description script, .description [onerror], .description a[href^="javascript:"]').count(), 0);
   await page.route('**/browse-test.json', route => route.fulfill({ status: 503, body: 'offline' }));
-  await page.getByRole('button', { name: 'Refresh collection' }).click();
+  await page.getByRole('button', { name: 'Check for new files' }).click();
   await page.getByText('Showing the previous complete catalog.', { exact: false }).waitFor();
-  await page.getByRole('link', { name: 'All files' }).click();
-  await page.locator('.card').waitFor();
-  assert.equal(await page.locator('.card').count(), 1);
+  await main.getByRole('link', { name: 'All files' }).click();
+  await page.locator('.card').nth(2).waitFor();
+  assert.equal(await page.locator('.card').count(), 3);
   await page.unroute('**/browse-test.json');
   await page.goto(origin.replace('127.0.0.1', 'localhost'));
   await page.getByRole('link', { name: 'A small beginning', exact: true }).click();
@@ -205,12 +223,13 @@ try {
   assert.equal(await themeSwitch.inputValue(), 'dark', 'keyboard did not select the Dark option');
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   await page.setViewportSize({ width: 320, height: 844 });
-  assert.equal(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-    true,
-  );
+  for (const hash of ['#/collections', '#/browse?path=%2Ffamily-events%2Freunion%2F', '#/?q=family', '#/file?path=%2Fwelcome.wav', '#/']) {
+    await page.goto(page.url().split('#')[0] + hash);
+    await page.locator('h1').waitFor();
+    await page.getByText(/^(Loading|Opening) /).waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'sideways scroll at ' + hash);
+  }
+  await page.locator('.case').waitFor();
   await mkdir(".vitrina", { recursive: true });
   await page.screenshot({
     path: ".vitrina/mobile-preview.png",
@@ -232,20 +251,45 @@ try {
   await searchPage.getByRole('button', { name: 'Search', exact: true }).click();
   await searchPage.locator('.search-snippet').waitFor();
   assert.match(await searchPage.locator('.search-snippet').innerText(), /Hello family/);
-  await searchPage.getByRole('link', { name: /Jump to 0:01/ }).click();
+  assert.equal(await searchPage.locator('.search-snippet mark').innerText(), 'Hello');
+  await searchPage.getByRole('link', { name: 'Titles and notes' }).click();
+  await searchPage.getByText('No files match.', { exact: false }).waitFor();
+  await searchPage.getByRole('link', { name: 'Spoken in recordings' }).click();
+  await searchPage.locator('.search-snippet').waitFor();
+  await searchPage.getByRole('link', { name: 'Play from 0:01' }).click();
   await searchPage.waitForURL(/&t=1/);
   await searchPage.locator('audio').waitFor();
   await searchPage.waitForFunction(() => {
     const audio = document.querySelector('audio');
     return audio?.readyState >= 1 && audio.paused && Math.abs(audio.currentTime - Math.min(1, audio.duration)) < 0.1;
   });
+  // Choosing a transcript line moves the player there and marks the line.
+  await searchPage.goto(origin + '/#/file?path=%2Fwelcome.wav');
+  await searchPage.waitForFunction(() => document.querySelector('audio')?.readyState >= 1 && document.querySelector('audio').currentTime === 0);
+  const line = searchPage.getByRole('region', { name: 'Transcript' }).getByRole('button', { name: /Hello family/ });
+  await line.click();
+  await searchPage.waitForFunction(() => document.querySelector('audio').currentTime >= Math.min(1, document.querySelector('audio').duration) - 0.1);
+  assert.equal(await line.getAttribute('aria-current'), 'true');
+  assert.doesNotMatch(await searchPage.locator('.description').innerText(), /Hello family/);
   await searchPage.getByRole('link', { name: 'All files' }).click();
+  await searchPage.getByRole('heading', { name: 'All files' }).waitFor();
   await searchPage.getByRole('searchbox').fill('onerror');
   await searchPage.getByRole('button', { name: 'Search', exact: true }).click();
   await searchPage.locator('.search-snippet').waitFor();
   assert.match(await searchPage.locator('.search-snippet').innerText(), /<img src=x onerror=/);
   assert.equal(await searchPage.locator('.search-snippet img').count(), 0);
   assert.equal(await searchPage.evaluate(() => window.__fulltextAttack), undefined);
+  const casePage = await browser.newPage();
+  casePage.on('pageerror', error => errors.push(error.message));
+  await casePage.route('**/config.json',route=>route.fulfill({json:{...fulltextConfig,operator:undefined,catalogUrl:'data/two-collections.json'}}));
+  await casePage.goto(origin);
+  const display = casePage.locator('.case');
+  await display.getByRole('heading', { name: 'lake' }).waitFor();
+  await display.getByRole('button', { name: 'Show me something else' }).click();
+  await display.getByRole('heading', { name: 'trees' }).waitFor();
+  await display.getByRole('link', { name: 'oak.jpg, Photo' }).click();
+  await casePage.waitForURL(/#\/file\?path=%2Ftrees%2Foak\.jpg$/);
+  await casePage.close();
   const largePage = await browser.newPage();
   largePage.on('pageerror', error => errors.push(error.message));
   await largePage.route('**/config.json',route=>route.fulfill({json:{...fulltextConfig,operator:undefined,catalogUrl:'data/fulltext-large.json'}}));
@@ -267,7 +311,7 @@ try {
   });
   await genealogy.route('**/config.json',route=>route.fulfill({json:{...fulltextConfig,operator:undefined,catalogUrl:'data/ged.json'}}));
   await genealogy.goto(origin);
-  const sampleTree = genealogy.getByRole('link', { name: 'Sample tree.ged' });
+  const sampleTree = genealogy.locator('.card').getByRole('link', { name: 'Sample tree.ged' });
   await sampleTree.waitFor();
   assert.deepEqual(gedRequests, []);
   await sampleTree.click();

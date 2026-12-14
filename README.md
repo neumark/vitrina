@@ -156,13 +156,13 @@ For a site reached through multiple hostnames, configure `site.basePath` (for ex
 
 The `--config` build writes the installation config to `dist/config.json` and removes the demo-only files. A build without `--config` installs the demo. Keep your media separate from this build output. Follow the runbook to place the app where it cannot mask an Apache listing.
 
-The React app supports system, light and dark themes with a saved preference. Legacy `site.colors` (`background`, `text`, `accent`) customizes light mode; use `site.colors.light` and `site.colors.dark` objects for separate validated palettes. Background/text and accent contrast must remain readable. The 16/32-pixel favicons and touch icon isolate the dark mark from the owner's `logo.jpeg` comparison; the full comparison graphic is not packaged.
+The React app supports system, light and dark themes with a saved preference. Legacy `site.colors` (`background`, `text`, `accent`) customizes light mode; use `site.colors.light` and `site.colors.dark` objects for separate validated palettes. Background/text and accent contrast must remain readable. Leave `site.colors` out to use the built-in palette; the lit case on the home page and the objects on the shelves keep their own colours. The typeface, Schibsted Grotesk, is embedded in `style.css` under the SIL Open Font License. The 16/32-pixel favicons and touch icon isolate the dark mark from the owner's `logo.jpeg` comparison; the full comparison graphic is not packaged.
 
-The home page shows literal collection folders derived from the complete catalog, with child-folder counts and breadcrumbs. “All files” and global search stay flat and include metadata-free items. Folder-scoped search is labeled, shareable and offers a “Search all files” escape; no Storage Box folders are created or renamed by browsing.
+The home page shows one collection at a time in a lit display case, then a shelf for each of the first few collections. The case shows collections with the most kinds of files first, and only the case loads real photos and video frames; everywhere else a drawn object stands for each kind of file. **Collections** lists every folder that holds files, grouped by top-level folder. Names and introductions come from the first heading and opening paragraph of each folder's committed `index.md`, or the folder name when there is none. “All files” and global search stay flat and include metadata-free items. Search can be narrowed by kind of file and, where transcripts are indexed, to spoken words or to titles and notes. Folder-scoped search is labeled, shareable and offers a “Search all files” escape; no Storage Box folders are created or renamed by browsing.
 
 ## Browser contributions
 
-See [the incoming runbook](docs/incoming.md) for migration, hosting checks, opt-in, cron processing, and recovery. The **Upload** control appears only in unfiltered physical directory views. Pending files are visible there before they are searchable.
+See [the incoming runbook](docs/incoming.md) for migration, hosting checks, opt-in, cron processing, and recovery. The **Add files** control appears only in unfiltered physical directory views. Pending files are visible there before they are searchable.
 
 ## Formats and checks
 

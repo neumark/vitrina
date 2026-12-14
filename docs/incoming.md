@@ -39,8 +39,8 @@ its old behavior until the new viewer and data are activated together.
 
 ## Submit
 
-On the home page or inside a physical folder choose **Upload**, select files
-or a directory, verify the destination, names and sizes, then **Submit upload**.
+On the home page or inside a physical folder choose **Add files**, then **Choose files**
+or **Choose a folder**. Verify the destination, names and sizes, then **Upload**.
 The directory picker includes the selected folder name and hierarchy; empty
 directories are not transferred. The entire selection is rejected if validation
 fails. Limits per batch: 1,000 files, 16 path segments, 8 GiB per file, 32 GiB

@@ -1,14 +1,16 @@
-// Nonblocking physical folder overlay and submission ([VIT-50](../tickets/VIT-50.md), [VIT-51](../tickets/VIT-51.md)).
+// Nonblocking physical folder overlay and submission ([VIT-62](../tickets/VIT-62.md), [VIT-50](../tickets/VIT-50.md), [VIT-51](../tickets/VIT-51.md)).
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { fileURL } from '../src/core.mjs';
 import { eligible, excluded } from '../src/sources.mjs';
 import { batchId, batchStatus, boundedText, children, validPath, validateBatch } from '../src/incoming.mjs';
 import { folderHref } from '../src/browse.mjs';
 import type { Config } from '../src/ui-model.ts';
 import type { IndexedCatalog } from './indexed-catalog.ts';
+import { fileSize, plural } from './presentation.ts';
 import { selection, submit } from './transfer.mjs';
 
-function Upload({ queue, path, submitted }: { queue: string; path: string; submitted: (id:string) => void }) {
+function Upload({ queue, path, submitted, actions }: { queue: string; path: string; submitted: (id:string) => void; actions: HTMLElement | null }) {
   const [open, toggle] = useState(false);
   const [batch, choose] = useState<ReturnType<typeof selection>>();
   const [message, report] = useState('');
@@ -49,22 +51,29 @@ function Upload({ queue, path, submitted }: { queue: string; path: string; submi
     }
   }
   return (
-    <section className="upload">
-      <button aria-expanded={open} onClick={() => toggle(!open)}>
-        Upload
-      </button>
-      {open && (
-        <div>
+    <>
+      {actions &&
+        createPortal(
+          <button type="button" aria-expanded={open} aria-controls="upload" onClick={() => toggle(!open)}>
+            Add files
+          </button>,
+          actions,
+        )}
+      <section id="upload" className="wrap" aria-labelledby="upload-heading" hidden={!open}>
+        <div className="upload">
+          <h2 id="upload-heading">Add files</h2>
           <p>
-            Destination: <strong>{path}incoming/</strong> · Empty folders are not included.
+            They go to <strong>{path}incoming/</strong> and appear in the library once they have been processed. Empty
+            folders are not included.
           </p>
           <fieldset disabled={busy || batch?.committing}>
-            <label>
-              Files <input type="file" multiple onChange={select} />
+            <label className="button">
+              Choose files
+              <input type="file" multiple onChange={select} />
             </label>
             {'webkitdirectory' in document.createElement('input') ? (
-              <label>
-                Directory{' '}
+              <label className="button quiet">
+                Choose a folder
                 <input
                   type="file"
                   multiple
@@ -75,34 +84,42 @@ function Upload({ queue, path, submitted }: { queue: string; path: string; submi
                 />
               </label>
             ) : (
-              <p>Directory selection unavailable. Choose individual files.</p>
+              <p>This browser cannot select a folder. Choose individual files.</p>
             )}
           </fieldset>
           {batch && (
             <>
-              <ul>
+              <p>
+                {plural(batch.manifest.files.length, 'file')},{' '}
+                {fileSize(batch.manifest.files.reduce((sum: number, file: { bytes: number }) => sum + file.bytes, 0))}
+              </p>
+              <ul className="file-list">
                 {batch.manifest.files.map((file: { path: string; bytes: number }) => (
                   <li key={file.path}>
-                    {file.path} · {file.bytes.toLocaleString()} bytes
+                    <span>{file.path}</span> <span>{fileSize(file.bytes)}</span>
                   </li>
                 ))}
               </ul>
-              <button disabled={busy} onClick={start}>
-                {batch.owned ? 'Retry' : 'Submit upload'}
-              </button>
-              {!batch.committing && (
-                <button onClick={() => (busy ? controller.current?.abort() : choose(undefined))}>Cancel</button>
-              )}
+              <div className="actions">
+                <button type="button" disabled={busy} onClick={start}>
+                  {batch.owned ? 'Retry' : 'Upload'}
+                </button>
+                {!batch.committing && (
+                  <button type="button" className="quiet" onClick={() => (busy ? controller.current?.abort() : choose(undefined))}>
+                    Cancel
+                  </button>
+                )}
+              </div>
             </>
           )}
           <p role="status">{message}</p>
         </div>
-      )}
-    </section>
+      </section>
+    </>
   );
 }
 
-type Props = { config: Config; path: string; index: IndexedCatalog | null; onFailure: () => void; children:React.ReactNode };
+type Props = { config: Config; path: string; index: IndexedCatalog | null; onFailure: () => void; children: React.ReactNode; actions: HTMLElement | null };
 type Pending = { name: string; status: string; paths: string[] };
 export function Directory(props: Props) {
   const { path, config } = props;
@@ -111,14 +128,14 @@ export function Directory(props: Props) {
     !path.endsWith('/') ||
     (path !== '/' && (!validPath(path.slice(1, -1)) || excluded(path, config)))
   )
-    return <>{props.children}<p>Invalid directory</p></>;
+    return <>{props.children}<p className="wrap">Invalid directory</p></>;
   const url = path === '/' ? config.libraryUrl : fileURL(path.slice(0, -1), config.libraryUrl) + '/';
   if (new URL(url).origin !== location.origin) return props.children;
   if (!config.uploads && !config.directorySources?.some((source) => source.type === 'apache')) return props.children;
   return <Listing {...props} url={url} />;
 }
 
-function Listing({ config, path, url, index, onFailure, children: indexedView }: Props & { url: string }) {
+function Listing({ config, path, url, index, onFailure, actions, children: indexedView }: Props & { url: string }) {
   const [extra, setExtra] = useState<string[]>([]);
   const [pending, setPending] = useState<Pending[]>([]);
   const [error, setError] = useState('');
@@ -219,6 +236,7 @@ function Listing({ config, path, url, index, onFailure, children: indexedView }:
         <Upload
           path={path}
           queue={queue}
+          actions={actions}
           submitted={(id) => {
             setPage(0);
             setRecent(id);
@@ -226,11 +244,13 @@ function Listing({ config, path, url, index, onFailure, children: indexedView }:
         />
       )}
       {indexedView}
-      {error && <p role="status">{error}</p>}
+      <div className="wrap overlay">
+      {error && <p role="status" className="notice">{error}</p>}
       {!!extra.length && (
         <section>
           <h2>{index ? 'Not yet indexed' : 'Directory listing'}</h2>
-          <ul>
+          {index && <p>These are new. You can open them now, but search won’t find them yet.</p>}
+          <ul className="file-list">
             {extra.slice(0, shown).map((p) => (
               <li key={p}>
                 <a href={p.endsWith('/') ? folderHref(p) : fileURL(p, config.libraryUrl)}>
@@ -239,15 +259,15 @@ function Listing({ config, path, url, index, onFailure, children: indexedView }:
               </li>
             ))}
           </ul>
-          {extra.length > shown && <button onClick={() => setShown(shown + 48)}>Show more files</button>}
+          {extra.length > shown && <button type="button" className="quiet" onClick={() => setShown(shown + 48)}>Show more files</button>}
         </section>
       )}
       {published && config.site.basePath && (
-        <p>
+        <p className="notice">
           Uploads published. <a href={config.site.basePath + 'index.html' + location.hash}>Open current library</a>
         </p>
       )}
-      {queueError && <p role="status">{queueError}</p>}
+      {queueError && <p role="status" className="notice">{queueError}</p>}
       {(pending.length > 0 || more || page > 0) && (
         <section className="pending">
           <h2>Pending processing</h2>
@@ -263,10 +283,11 @@ function Listing({ config, path, url, index, onFailure, children: indexedView }:
               </ul>
             </details>
           ))}
-          {page > 0 && <button onClick={() => setPage(page - 1)}>Previous batches</button>}
-          {more && <button onClick={() => setPage(page + 1)}>More batches</button>}
+          {page > 0 && <button type="button" className="quiet" onClick={() => setPage(page - 1)}>Previous batches</button>}
+          {more && <button type="button" className="quiet" onClick={() => setPage(page + 1)}>More batches</button>}
         </section>
       )}
+      </div>
     </>
   );
 }

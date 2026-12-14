@@ -33,7 +33,7 @@ Commit `library/index.md` and linked OKF concept Markdown. Set `resource` to the
 
 ## Theme, scope and limits
 
-`site.colors` accepts six-digit hex `background`, `text`, and `accent`. `display` controls title/summary/tags fields, filter fields and ascending sort field. Text, links and metadata are escaped before display.
+`site.colors` accepts six-digit hex `background`, `text`, and `accent`. It is optional: without it the viewer uses its built-in light and dark palettes. `display` controls title/summary/tags fields, filter fields and ascending sort field. Text, links and metadata are escaped before display.
 
 `extensions` overrides allowed media extensions (lowercase, without dots). `exclude` contains library paths or directory prefixes. Hidden paths and `/vitrina/` are excluded by default. Choose a separate excluded path if installing the app elsewhere.
 
