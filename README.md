@@ -2,7 +2,7 @@
 
 A static media library for Hetzner Storage Box. Commit OKF Markdown in Git and publish a SQLite index for browsing and search. [Browser uploads](docs/incoming.md) go to a collection’s `incoming/` queue for offline processing.
 
-**Source checkout:** these changes require a matching new CLI and viewer build. The pinned 0.3.0 release below predates browser uploads.
+**Upgrading from 0.3.0?** Use the 0.4.0 CLI and viewer together, and migrate any Google Sheet or Doc sources to committed Markdown first; see [Migrate and enable](docs/incoming.md#migrate-and-enable).
 
 ## Quickstart: install on Hetzner Storage Box
 
@@ -10,7 +10,7 @@ A static media library for Hetzner Storage Box. Commit OKF Markdown in Git and p
 
 You’ll need Node.js 22+, npm, Git and a [Storage Box subaccount](https://docs.hetzner.com/storage/storage-box/access/access-overview/) with HTTPS directory listings and write access. This example serves the library from `/` and the viewer from `/vitrina/`.
 
-1. **Save `settings.json`** in the parent directory of the new instance. Change the site name as desired. The example pins the [v0.3.0 viewer archive](https://github.com/neumark/vitrina/releases/tag/v0.3.0) by SHA-256.
+1. **Save `settings.json`** in the parent directory of the new instance. Change the site name as desired. The example pins the [v0.4.0 viewer archive](https://github.com/neumark/vitrina/releases/tag/v0.4.0) by SHA-256.
 
    ```json
    {
@@ -22,8 +22,8 @@ You’ll need Node.js 22+, npm, Git and a [Storage Box subaccount](https://docs.
        "inventory": "storage"
      },
      "viewer": {
-       "tag": "v0.3.0",
-       "sha256": "fdea6c7a50fd715d8055deec4d47b0d2d89262da8c93b6c5cecc652b46ba4f71"
+       "tag": "v0.4.0",
+       "sha256": "aab6b2142fd7fcf5c4d21e9c867d3b3df28f517b4ec4cad49c8f01624e2ddc87"
      }
    }
    ```
@@ -31,8 +31,8 @@ You’ll need Node.js 22+, npm, Git and a [Storage Box subaccount](https://docs.
 2. **Create the instance.** Enable [WebDAV](docs/setup.md#storage-box-webdav) on the subaccount. From the directory containing `settings.json`, preview the files, then create the project:
 
    ```sh
-   npx @neumark/vitrina@0.3.0 init --directory ./my-library --settings settings.json
-   npx @neumark/vitrina@0.3.0 init --directory ./my-library --settings settings.json --apply
+   npx @neumark/vitrina@0.4.0 init --directory ./my-library --settings settings.json
+   npx @neumark/vitrina@0.4.0 init --directory ./my-library --settings settings.json --apply
    cd my-library
    mkdir -p .vitrina
    ```
@@ -89,14 +89,14 @@ Open `http://localhost:8000/`. The demo includes a generated one-second audio to
 The upstream package exposes a `vitrina` executable. An instance can install the published, pinned package (or a reviewed Git ref for development), then run its local binary without copying Vitrina's `src/`, `web/` or `schemas/`:
 
 ```sh
-npm install --save-exact @neumark/vitrina@0.3.0
+npm install --save-exact @neumark/vitrina@0.4.0
 npx --no-install vitrina check --config config.json
 npx --no-install vitrina build --config config.json --out dist
 ```
 
 `build` resolves application assets from the installed package and the config/output paths from the instance directory. The CLI also provides read-only `doctor`, `snapshot` and local `bake`. `index` prepares a local catalog release; `deploy` is a dry-run by default, stages immutable app/data with `--apply`, and switches the live entry only with the additional `--activate` flag. Pin an exact published version or reviewed Git commit; an uncommitted local checkout is not an installable release.
 
-Version `0.3.0` adds WebDAV uploads, deployment and rollback using the instance’s `.env` credentials. See the [1.0 installation and viewer design](specs/installation-and-viewer.md) and [setup runbook](docs/setup.md#headless-installer). The broader converter, transcription and search workflows in the [agent skills spec](specs/agent-skills.md) remain tracked by VIT-32–VIT-39.
+Version `0.4.0` adds a redesigned viewer, optional browser uploads with reviewed offline processing, and search built only from committed Markdown. See the [1.0 installation and viewer design](specs/installation-and-viewer.md) and [setup runbook](docs/setup.md#headless-installer). The broader converter, transcription and search workflows in the [agent skills spec](specs/agent-skills.md) remain tracked by VIT-32–VIT-39.
 
 Future npm releases use [GitHub OIDC trusted publishing](docs/publishing.md). The workflow requires matching npm package-side trust settings and an approved GitHub Release; committing it does not publish a version.
 
