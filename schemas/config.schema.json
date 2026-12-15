@@ -24,6 +24,10 @@
           "type": "string",
           "minLength": 1
         },
+        "caseCollection": {
+          "type": "string",
+          "pattern": "^/(?:[^/]+/)+$"
+        },
         "colors": {
           "type": "object",
           "properties": {

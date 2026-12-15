@@ -18,7 +18,6 @@ const realFetch = globalThis.fetch;
 let browser, node, host;
 const revision = 'a'.repeat(40);
 try {
-  let approvalRequested = Promise.withResolvers();
   let pin;
   if (adopted) node = await startAdminServer({ directory: adopted, mode: 'admin', revision, readOnly: true });
   else {
@@ -30,13 +29,6 @@ try {
       String(input) === archiveURL ? new Response(await readFile(archive)) : realFetch(input, ...args);
     node = await startAdminServer({
       directory: instance, mode: 'install', revision, packageArchive: join(root, pkg.filename),
-      confirmEffect: (effect, signal) => {
-        const answer = Promise.withResolvers();
-        signal.addEventListener('abort', () => answer.resolve(false), { once: true });
-        approvalRequested.resolve({ effect, confirm: answer.resolve });
-        approvalRequested = Promise.withResolvers();
-        return answer.promise;
-      },
     });
   }
   let companion = await connectFixture(node);
@@ -81,6 +73,7 @@ try {
   const page = await browser.newPage();
   await page.goto(url);
   if (adopted) {
+    await page.getByText('Project and publishing').click();
     await page.getByRole('button', { name: 'Index freshness' }).waitFor();
     assert.equal(await page.getByRole('heading', { level: 2 }).count(), 1);
     await page.getByRole('button', { name: 'Prepare viewer and catalog' }).click();
@@ -96,19 +89,17 @@ try {
     await page.getByRole('button', { name: 'Review local setup' }).click();
     await page.getByRole('heading', { name: 'Review install' }).waitFor();
     await assert.rejects(stat(instance), { code: 'ENOENT' });
-    const installApproval = approvalRequested.promise;
-    await page.getByRole('button', { name: 'Request install' }).click();
-    await page.getByRole('status').waitFor();
-    const installation = await installApproval;
-    assert.equal(installation.effect.config.site.name, 'Synthetic wizard library');
-    await assert.rejects(stat(instance), { code: 'ENOENT' });
-    installation.confirm(true);
+    await page.getByRole('button', { name: 'Create project' }).click();
     await page.getByRole('heading', { name: 'Synthetic wizard library' }).waitFor();
     assert.ok(await stat(join(instance, 'package-lock.json')));
     assert.doesNotMatch(await page.locator('body').innerText(), new RegExp(launchSecret(node.launchUrl)));
 
     const storage = join(root, 'storage');
     await mkdir(storage);
+    for (const name of ['albums', 'letters']) {
+      await mkdir(join(storage, name));
+      await writeFile(join(storage, name, 'sample.pdf'), 'test');
+    }
     await mkdir(join(instance, '.vitrina'), { recursive: true });
     const selectStorage = path => writeFile(join(instance, '.vitrina', 'operator.json'),
       JSON.stringify({ storage: { type: 'local', root: path } }));
@@ -117,46 +108,63 @@ try {
     git('add', 'library');
     git('-c', 'user.name=Vitrina test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'Library');
     const commit = git('rev-parse', 'HEAD').trim();
+    await page.getByText('Project and publishing', { exact: true }).click();
     await page.getByRole('button', { name: 'Prepare viewer and catalog' }).click();
     await page.getByText(`"okfCommit": "${commit}"`, { exact: false }).waitFor();
+    await page.getByText('"inventoryScannedAt":', { exact: false }).waitFor();
+    const selection = page.getByLabel('Opening collection');
+    await selection.selectOption('/letters/');
+    await page.locator('.caption strong').getByText('letters').waitFor();
+    const config = async () => JSON.parse(await readFile(join(instance, 'config.json'), 'utf8'));
+    assert.equal((await config()).site.caseCollection, undefined);
+    await page.getByRole('button', { name: 'Save selection' }).click();
+    await page.getByText('Saved locally.', { exact: false }).waitFor();
+    assert.equal((await config()).site.caseCollection, '/letters/');
+    await page.reload();
+    await selection.waitFor();
+    assert.equal(await selection.inputValue(), '/letters/');
+    await page.getByText('Project and publishing', { exact: true }).click();
+    await page.getByRole('button', { name: 'Prepare viewer and catalog' }).click();
     await page.getByText('"inventoryScannedAt":', { exact: false }).waitFor();
     const entry = join(storage, 'vitrina/index.html');
     const requestActivation = async () => {
       await page.getByRole('button', { name: 'Review activation' }).click();
-      await page.getByRole('heading', { name: 'Review deploy' }).waitFor();
-      const approval = approvalRequested.promise;
-      await page.getByRole('button', { name: 'Request deploy' }).click();
-      const pending = await approval;
-      assert.equal(pending.effect.entryPoint, '/vitrina/index.html');
-      assert.equal(pending.effect.target.root, storage);
-      assert.match(pending.effect.digest, /^[a-f0-9]{64}$/);
-      return pending;
+      await page.getByRole('heading', { name: 'Review deploy' }).or(alert).waitFor();
+      assert.equal(await alert.count(), 0, (await alert.allTextContents()).join(' '));
+      const destination = await page.locator('[data-destination]').innerText();
+      assert.match(destination, /Live entry: \/vitrina\/index.html/);
+      return destination.match(/Release: ([a-f0-9]{24})/)[1];
     };
-    const firstActivation = await requestActivation();
-    firstActivation.confirm(false);
-    await page.getByRole('alert').getByText('terminal approval was declined', { exact: false }).waitFor();
+    await requestActivation();
+    await page.getByRole('button', { name: 'Cancel' }).click();
     await assert.rejects(stat(entry), { code: 'ENOENT' });
-    const changed = await requestActivation();
+    await requestActivation();
     const otherStorage = join(root, 'other-storage');
     await mkdir(otherStorage);
     await selectStorage(otherStorage);
-    changed.confirm(true);
+    await page.getByRole('button', { name: 'Activate release' }).click();
     await page.getByRole('alert').getByText('The release plan changed', { exact: false }).waitFor();
     await assert.rejects(stat(entry), { code: 'ENOENT' });
     await assert.rejects(stat(join(otherStorage, 'vitrina/index.html')), { code: 'ENOENT' });
     await selectStorage(storage);
     const finalActivation = await requestActivation();
-    finalActivation.confirm(true);
+    await page.getByRole('button', { name: 'Activate release' }).click();
     await page.getByText('"activated": true', { exact: false }).waitFor();
-    assert.match(await readFile(entry, 'utf8'), new RegExp(finalActivation.effect.appId));
+    await page.getByRole('status').waitFor({ state: 'hidden' });
+    assert.match(await readFile(entry, 'utf8'), new RegExp(finalActivation));
+    const published = JSON.parse(await readFile(join(storage, 'vitrina/releases', finalActivation, 'config.json'), 'utf8'));
+    assert.equal(published.site.caseCollection, '/letters/');
 
     await node.close();
     node = await startAdminServer({ directory: instance, mode: 'admin', revision, readOnly: true });
     companion = await connectFixture(node);
     await page.reload();
     await page.getByRole('heading', { name: 'Synthetic wizard library' }).waitFor();
+    await page.getByText('Read-only connection.', { exact: false }).waitFor();
+    assert.equal(await selection.isDisabled(), true);
+    await page.getByText('Project and publishing', { exact: true }).click();
     await page.getByText('Enter Storage Box read credentials locally', { exact: false }).waitFor();
-    console.log('Synthetic host: confirmed wizard install, pinned archive, committed catalog, separately approved activation, and read-only admin reopening.');
+    console.log('Synthetic host: confirmed wizard install, pinned archive, committed catalog, browser-only save and activation, and read-only admin reopening.');
   }
 } finally {
   globalThis.fetch = realFetch;

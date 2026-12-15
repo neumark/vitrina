@@ -152,7 +152,12 @@ export async function buildIndex(configPath = 'config.json', out = 'dist/data', 
     const folders = buildFolders(catalog.items);
     await atomicJSON(join(release, 'browse.json'), { version: 1, catalogHash: hash, folders: [...folders.values()].map(folder => ({ path: folder.path, name: folder.name, count: folder.count, direct: folder.direct.map(item => item.path), children: [...folder.children] })) });
     await buildFulltext(catalog, original, join(release, 'fulltext.sqlite'), okf, { groups, releaseId: id, labels: folderLabels(committed) });
-    await atomicJSON(stagedConfig, { ...publicConfig, catalogUrl });
+    // Refresh reuses the staged viewer archive, but the opening collection
+    // belongs to the instance and can change between catalog builds.
+    const site = { ...publicConfig.site };
+    if (original.site.caseCollection) site.caseCollection = original.site.caseCollection;
+    else delete site.caseCollection;
+    await atomicJSON(stagedConfig, { ...publicConfig, site, catalogUrl });
     await atomicJSON(join(output, 'current.json'), { version: 1,
       catalogUrl: `releases/${id}/catalog.json`, suggestionsUrl: `releases/${id}/suggestions.json`, browseUrl: `releases/${id}/browse.json`,
       fullTextUrl: `releases/${id}/fulltext.sqlite`,

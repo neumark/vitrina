@@ -10,6 +10,40 @@ export interface StatusResult {
   dirtyOKF?: boolean;
 }
 
+export interface CaseOptionsParams {
+  offset: number;
+}
+export interface CaseOptionsResult {
+  selected: string;
+  writable: boolean;
+  indexed: boolean;
+  total: number;
+  collections: {
+    path: string;
+    title: string;
+    count: number;
+    kinds: string[];
+  }[];
+}
+
+export interface PlanCaseParams {
+  path: string;
+}
+export interface PlanCaseResult {
+  approval: string;
+  plan: {
+    path: string;
+    title: string;
+  };
+}
+
+export interface CaseParams {
+  approval: string;
+}
+export interface CaseResult {
+  path: string;
+}
+
 export interface CheckSourcesParams {}
 export interface CheckSourcesResult {
   readAccess: boolean;
@@ -162,6 +196,9 @@ export interface RollbackResult {
 
 export interface CompanionParams {
   'status': StatusParams;
+  'case-options': CaseOptionsParams;
+  'plan-case': PlanCaseParams;
+  'case': CaseParams;
   'check-sources': CheckSourcesParams;
   'check-inventory': CheckInventoryParams;
   'index-status': IndexStatusParams;
@@ -178,6 +215,9 @@ export interface CompanionParams {
 
 export interface CompanionResults {
   'status': StatusResult;
+  'case-options': CaseOptionsResult;
+  'plan-case': PlanCaseResult;
+  'case': CaseResult;
   'check-sources': CheckSourcesResult;
   'check-inventory': CheckInventoryResult;
   'index-status': IndexStatusResult;

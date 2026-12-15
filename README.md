@@ -10,7 +10,7 @@ A static media library for Hetzner Storage Box. Commit OKF Markdown in Git and p
 
 You’ll need Node.js 22+, npm, Git and a [Storage Box subaccount](https://docs.hetzner.com/storage/storage-box/access/access-overview/) with HTTPS directory listings and write access. This example serves the library from `/` and the viewer from `/vitrina/`.
 
-1. **Save `settings.json`** in the parent directory of the new instance. Change the site name as desired. The example pins the [v0.4.0 viewer archive](https://github.com/neumark/vitrina/releases/tag/v0.4.0) by SHA-256.
+1. **Save `settings.json`** in the parent directory of the new instance. Change the site name as desired. The example pins the [v0.5.0 viewer archive](https://github.com/neumark/vitrina/releases/tag/v0.5.0) by SHA-256.
 
    ```json
    {
@@ -22,8 +22,8 @@ You’ll need Node.js 22+, npm, Git and a [Storage Box subaccount](https://docs.
        "inventory": "storage"
      },
      "viewer": {
-       "tag": "v0.4.0",
-       "sha256": "aab6b2142fd7fcf5c4d21e9c867d3b3df28f517b4ec4cad49c8f01624e2ddc87"
+       "tag": "v0.5.0",
+       "sha256": "886751fda7fc3176b6cbe31f535c7dbbc043d47d344536f0e6c79bc0fab6a103"
      }
    }
    ```
@@ -31,8 +31,8 @@ You’ll need Node.js 22+, npm, Git and a [Storage Box subaccount](https://docs.
 2. **Create the instance.** Enable [WebDAV](docs/setup.md#storage-box-webdav) on the subaccount. From the directory containing `settings.json`, preview the files, then create the project:
 
    ```sh
-   npx @neumark/vitrina@0.4.0 init --directory ./my-library --settings settings.json
-   npx @neumark/vitrina@0.4.0 init --directory ./my-library --settings settings.json --apply
+   npx @neumark/vitrina@0.5.0 init --directory ./my-library --settings settings.json
+   npx @neumark/vitrina@0.5.0 init --directory ./my-library --settings settings.json --apply
    cd my-library
    mkdir -p .vitrina
    ```
@@ -67,7 +67,7 @@ You’ll need Node.js 22+, npm, Git and a [Storage Box subaccount](https://docs.
 
 ### Optional browser admin
 
-From the instance directory, run `npm run admin -- --base-url https://YOUR-SUBACCOUNT.your-storagebox.de/` and keep the terminal running. In Chrome, choose **Inspect local companion**, allow local network access, then choose **Allow these methods** to open Vitrina administration. The [local companion](specs/installation-and-viewer.md#local-companion-boundary) is only needed while using the browser admin.
+From the instance directory, run `npm run admin` (or `vitrina admin` with the CLI on your PATH) and keep the terminal running. In Chrome, choose **See what it offers**, allow local network access, then review the actions and choose **Allow**. Choose the [opening collection](docs/configuration.md#display-case) in the display case. The standard immediately.run editor opens from the platform menu. Edits you run in this session can use the same [local companion](specs/installation-and-viewer.md#local-companion-boundary) until you disconnect.
 
 **Reinstalling on an emptied Storage Box?** Keep the existing instance Git repo and open it in [admin mode](docs/setup.md#reinstall-an-existing-instance) rather than scaffolding over it. Restore any media you want in the catalog before preparing the release. The backup may contain old generated app and catalog files; leave those out of the media restore.
 
@@ -89,14 +89,14 @@ Open `http://localhost:8000/`. The demo includes a generated one-second audio to
 The upstream package exposes a `vitrina` executable. An instance can install the published, pinned package (or a reviewed Git ref for development), then run its local binary without copying Vitrina's `src/`, `web/` or `schemas/`:
 
 ```sh
-npm install --save-exact @neumark/vitrina@0.4.0
+npm install --save-exact @neumark/vitrina@0.5.0
 npx --no-install vitrina check --config config.json
 npx --no-install vitrina build --config config.json --out dist
 ```
 
 `build` resolves application assets from the installed package and the config/output paths from the instance directory. The CLI also provides read-only `doctor`, `snapshot` and local `bake`. `index` prepares a local catalog release; `deploy` is a dry-run by default, stages immutable app/data with `--apply`, and switches the live entry only with the additional `--activate` flag. Pin an exact published version or reviewed Git commit; an uncommitted local checkout is not an installable release.
 
-Version `0.4.0` adds a redesigned viewer, optional browser uploads with reviewed offline processing, and search built only from committed Markdown. See the [1.0 installation and viewer design](specs/installation-and-viewer.md) and [setup runbook](docs/setup.md#headless-installer). The broader converter, transcription and search workflows in the [agent skills spec](specs/agent-skills.md) remain tracked by VIT-32–VIT-39.
+Version `0.5.0` adds `vitrina upgrade`, a display case picker and browser-only write controls in the standard immediately.run workbench. See the [1.0 installation and viewer design](specs/installation-and-viewer.md) and [setup runbook](docs/setup.md#headless-installer). The broader converter, transcription and search workflows in the [agent skills spec](specs/agent-skills.md) remain tracked by VIT-32–VIT-39.
 
 Future npm releases use [GitHub OIDC trusted publishing](docs/publishing.md). The workflow requires matching npm package-side trust settings and an approved GitHub Release; committing it does not publish a version.
 

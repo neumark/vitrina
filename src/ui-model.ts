@@ -10,7 +10,7 @@ export interface FullTextHit { path: string; kind: string; startMs: number | nul
 export interface Config {
   uploads?: boolean;
   directorySources?: {type: string}[];
-  site: { name: string; basePath?: string; colors?: Record<string, string | Record<string, string>> };
+  site: { name: string; basePath?: string; caseCollection?: string; colors?: Record<string, string | Record<string, string>> };
   libraryUrl: string;
   catalogUrl?: string;
   fullText?: { transcripts: boolean };

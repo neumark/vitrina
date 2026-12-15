@@ -21,7 +21,7 @@ function arrange(items: IndexedItem[]): { item: IndexedItem; main: boolean }[] {
 }
 
 function DisplayCase({ collections, config }: { collections: Collection[]; config: Config }) {
-  const [turn, setTurn] = useState(0);
+  const [turn, setTurn] = useState(() => Math.max(0, collections.findIndex(folder => folder.path === config.site.caseCollection)));
   const shown = collections[turn % collections.length];
   const scroller = useRef<HTMLDivElement>(null);
   // Where the case is wider than the screen, open on its main object.
@@ -52,9 +52,9 @@ export function Home({ index, config, loose, search, onUnavailable, pageLink }: 
   const [home, setHome] = useState<HomePage>();
   useEffect(() => {
     let active = true;
-    void index.request<HomePage>({ kind: 'home' }).then(result => { if (active) setHome(result); }, () => { if (active) onUnavailable(); });
+    void index.request<HomePage>({ kind: 'home', caseCollection: config.site.caseCollection }).then(result => { if (active) setHome(result); }, () => { if (active) onUnavailable(); });
     return () => { active = false; };
-  }, [index]);
+  }, [index, config.site.caseCollection]);
   const shelves = home?.collections.filter(folder => folder.path !== '/').slice(0, SHELVES) || [];
   return <>
     <div className="room"><div className="wrap">

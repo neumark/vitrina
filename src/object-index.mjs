@@ -112,14 +112,34 @@ function collectionsPage(rows, request) {
   return { groups: [...groups.values()], total: found.length, page, pages, loose };
 }
 
-function homePage(rows) {
-  const { describe } = folderReader(rows);
-  const direct = rows(`SELECT f.path,f.name,count(*) AS count,count(DISTINCT ${kindSQL('o.path')}) AS variety
+function rankedFolders(rows) {
+  return rows(`SELECT f.path,f.name,count(*) AS count,count(DISTINCT ${kindSQL('o.path')}) AS variety
     FROM objects o JOIN folders f ON f.path=o.folder GROUP BY f.path ORDER BY variety DESC,f.path`);
+}
+
+// Only send collection summaries to the admin, never individual files or descriptions.
+export function caseOptions(db, offset, path) {
+  const rows = (sql, ...bind) => db.prepare(sql).all(...bind);
+  const folders = rankedFolders(rows).filter(folder => folder.path !== '/' && (!path || folder.path === path));
+  const { label } = folderReader(rows);
+  const types = db.prepare(`SELECT DISTINCT ${kindSQL('path')} AS kind FROM objects WHERE folder=?`);
+  const collections = folders.slice(offset, offset + 48).map(({ path, name, count }) => ({
+    path, title: label(path, name).title, count, kinds: types.all(path).map(row => row.kind),
+  }));
+  return { collections, total: folders.length };
+}
+
+function homePage(rows, caseCollection) {
+  const { describe } = folderReader(rows);
+  const direct = rankedFolders(rows);
   const collections = direct.filter(folder => folder.path !== '/');
   // A library without folders still has something to put on show.
   const shown = collections.length ? collections : direct;
-  return { collections: shown.slice(0, SHOWN_ON_HOME).map(({ variety, ...folder }) => describe(folder, false)), total: collections.length };
+  const first = shown.slice(0, SHOWN_ON_HOME);
+  // Keep the shelves in their usual order, even for a pick beyond the first six.
+  const pick = collections.find(folder => folder.path === caseCollection);
+  if (pick && !first.includes(pick)) first.push(pick);
+  return { collections: first.map(({ variety, ...folder }) => describe(folder, false)), total: collections.length };
 }
 
 function transcript(rows, path) {
@@ -138,7 +158,7 @@ function transcript(rows, path) {
 export function queryObjects(db, request, config = {}) {
   const rows = (sql, ...bind) => db.exec({ sql, bind, rowMode: 'object', returnValue: 'resultRows' });
   if (request.kind === 'collections') return collectionsPage(rows, request);
-  if (request.kind === 'home') return homePage(rows);
+  if (request.kind === 'home') return homePage(rows, request.caseCollection);
   if (request.kind === 'transcript') return transcript(rows, request.path);
   const { label, trail, describe } = folderReader(rows);
   // Whole-release membership and scoped typeahead ([VIT-50](../tickets/VIT-50.md), [VIT-48](../tickets/VIT-48.md)).

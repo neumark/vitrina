@@ -44,3 +44,9 @@ The browser fetches GEDCOM only when the file is opened, and people and relation
 `limits` can override `concurrency`, `depth`, `directories`, `records`, `bytes`, `timeoutMs`, `retries`. Defaults are documented in the spec. Inventory limits cause an incomplete-source error, never a silently truncated library. Description indexing completes before search is presented as complete.
 
 `catalogUrl` bypasses live sources and reads a complete baked catalog or a release pointer. Schemas: `catalog.schema.json`, `catalog-pointer.schema.json`, `snapshot.schema.json`.
+
+## Display case
+
+Run `npm run admin` in the instance directory. Choose **Opening collection** from the prepared catalog and click **Save selection**. The setting is stored as `site.caseCollection` in `config.json`, using the full folder path, for example `"/albums/summer/"`. **Automatic** removes the setting. If a folder disappears, the viewer falls back to its usual selection. Visitors can still choose **Show me something else**.
+
+Use **Project and publishing** to prepare the viewer and catalog and review activation. Saving alone does not publish. The pinned viewer must support `site.caseCollection`.

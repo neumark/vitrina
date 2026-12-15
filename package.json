@@ -1,6 +1,6 @@
 {
   "name": "@neumark/vitrina",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": false,
   "type": "module",
   "main": "admin/src/entry.ts",
@@ -9,7 +9,33 @@
     "type": "git",
     "url": "git+https://github.com/neumark/vitrina.git"
   },
-  "immediately.run": { "content": ["admin"] },
+  "immediately.run": {
+    "content": [
+      "admin"
+    ],
+    "requests": {
+      "companion:invoke": {
+        "methods": [
+          "vitrina.status",
+          "vitrina.case-options",
+          "vitrina.plan-case",
+          "vitrina.case",
+          "vitrina.check-sources",
+          "vitrina.check-inventory",
+          "vitrina.index-status",
+          "vitrina.refresh",
+          "vitrina.plan-install",
+          "vitrina.install",
+          "vitrina.plan-stage",
+          "vitrina.stage",
+          "vitrina.plan-deploy",
+          "vitrina.deploy",
+          "vitrina.plan-rollback",
+          "vitrina.rollback"
+        ]
+      }
+    }
+  },
   "publishConfig": {
     "access": "public"
   },

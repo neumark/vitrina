@@ -13,7 +13,7 @@ export type IndexedPage = {
   missingFolder?: true; items: IndexedItem[]; folders: Collection[]; folder?: Folder; trail: Trail; kinds: Partial<Record<Kind, number>>;
   total: number; page: number; pages: number; folderPage: number; folderPages: number; facets: Record<string, string[]>;
 };
-type Request = { kind: 'info' } | { kind: 'home' } | { kind: 'collections'; query: string; page: number } | { kind: 'transcript'; path: string } | { kind: 'known'; paths: string[] } | { kind: 'suggest'; query: string; folder: string } | { kind: 'file' | 'object'; key: string; edition?: string } |
+type Request = { kind: 'info' } | { kind: 'home'; caseCollection?: string } | { kind: 'collections'; query: string; page: number } | { kind: 'transcript'; path: string } | { kind: 'known'; paths: string[] } | { kind: 'suggest'; query: string; folder: string } | { kind: 'file' | 'object'; key: string; edition?: string } |
   { kind: 'page'; folder: string | null; recursive: boolean; query: string; page: number; folderPage: number; filters: [string, string][]; type?: string; within?: string };
 
 export const objectHref = (id: string, edition?: string) =>

@@ -23,6 +23,11 @@ test('a 5k-entry SQLite catalog bounds results and preserves a group when its de
   const adapter = { exec: ({ sql, bind }) => db.prepare(sql).all(...bind) };
   try {
     const request = { kind: 'page', folder: null, query: '', filters: [], page: 1 };
+    const automatic = queryObjects(adapter, { kind: 'home' });
+    const chosen = queryObjects(adapter, { kind: 'home', caseCollection: '/collection-49/' });
+    assert.deepEqual(chosen.collections.slice(0, 6), automatic.collections);
+    assert.equal(chosen.collections[6].path, '/collection-49/');
+    assert.deepEqual(queryObjects(adapter, { kind: 'home', caseCollection: '/gone/' }), automatic);
     const all = queryObjects(adapter, request, config);
     assert.equal(all.total, 5001);
     assert.equal(all.items.length, 24);

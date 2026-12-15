@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { resolveAdminRevision, startAdminServer } from '../src/admin-server.mjs';
@@ -8,19 +8,10 @@ import { connectFixture } from '../scripts/admin-companion-fixture.mjs';
 
 // The protocol's own refusals (replay, stage, Origin, credentials, attach order) are
 // tested in @immediately-run/cli/companion; this test covers Vitrina's rules on top.
-test('installer offers only approved methods and requires service confirmation of the latest preview', async t => {
+test('installer offers only approved methods and rejects stale previews and changed targets', async t => {
   const root = await mkdtemp(join(tmpdir(), 'vitrina-admin-'));
   const instance = join(root, 'instance');
-  let confirmations = 0;
-  const session = await startAdminServer({
-    directory: instance, mode: 'install', revision: 'a'.repeat(40),
-    confirmEffect: async effect => {
-      confirmations++;
-      assert.equal(effect.operation, 'install');
-      assert.equal(effect.config.site.name, 'Renamed');
-      return false;
-    },
-  });
+  const session = await startAdminServer({ directory: instance, mode: 'install', revision: 'a'.repeat(40) });
   t.after(async () => { await session.close(); await rm(root, { force: true, recursive: true }); });
   assert.match(session.launchUrl, new RegExp(`^https://immediately\\.run/present/github/neumark/vitrina/${'a'.repeat(40)}/bundle/admin/#ir-companion=`));
   const fixture = await connectFixture(session, { attach: false,
@@ -35,13 +26,13 @@ test('installer offers only approved methods and requires service confirmation o
   const second = (await fixture.invoke('vitrina.plan-install', { ...settings, name: 'Renamed' })).data;
   assert.notEqual(first.approval, second.approval);
   assert.equal((await fixture.invoke('vitrina.install', { approval: first.approval })).code, 'forbidden');
-  assert.equal(confirmations, 0);
-  assert.equal((await fixture.invoke('vitrina.install', { approval: second.approval })).code, 'cancelled');
+  await mkdir(instance);
+  await writeFile(join(instance, 'existing'), 'preserve');
+  assert.equal((await fixture.invoke('vitrina.install', { approval: second.approval })).ok, false);
   assert.equal((await fixture.invoke('vitrina.install', { approval: second.approval })).code, 'forbidden');
-  assert.equal(confirmations, 1);
   assert.equal((await fixture.disconnect()).ok, true);
   assert.equal((await fixture.invoke('vitrina.status', {})).code, 'forbidden');
-  await assert.rejects(stat(instance), { code: 'ENOENT' });
+  await assert.rejects(stat(join(instance, 'config.json')), { code: 'ENOENT' });
 });
 
 test('a read-only admin offers only the read methods, and the local host is supported', async t => {
@@ -53,7 +44,7 @@ test('a read-only admin offers only the read methods, and the local host is supp
   assert.ok(session.launchUrl.startsWith('https://local.immediately.run/present/github/neumark/vitrina/'));
   const fixture = await connectFixture(session);
   assert.deepEqual(fixture.descriptor.methods.map(({ method }) => method).sort(),
-    ['vitrina.check-inventory', 'vitrina.check-sources', 'vitrina.index-status', 'vitrina.status']);
+    ['vitrina.case-options', 'vitrina.check-inventory', 'vitrina.check-sources', 'vitrina.index-status', 'vitrina.status']);
   await assert.rejects(startAdminServer({ directory: root, mode: 'admin', revision: 'b'.repeat(40), host: 'https://example.com' }),
     /Use https:\/\/immediately\.run or https:\/\/local\.immediately\.run/);
 });

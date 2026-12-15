@@ -281,9 +281,11 @@ try {
   assert.equal(await searchPage.evaluate(() => window.__fulltextAttack), undefined);
   const casePage = await browser.newPage();
   casePage.on('pageerror', error => errors.push(error.message));
-  await casePage.route('**/config.json',route=>route.fulfill({json:{...fulltextConfig,operator:undefined,catalogUrl:'data/two-collections.json'}}));
+  await casePage.route('**/config.json',route=>route.fulfill({json:{...fulltextConfig,site:{...fulltextConfig.site,caseCollection:'/trees/'},operator:undefined,catalogUrl:'data/two-collections.json'}}));
   await casePage.goto(origin);
   const display = casePage.locator('.case');
+  await display.getByRole('heading', { name: 'trees' }).waitFor();
+  await display.getByRole('button', { name: 'Show me something else' }).click();
   await display.getByRole('heading', { name: 'lake' }).waitFor();
   await display.getByRole('button', { name: 'Show me something else' }).click();
   await display.getByRole('heading', { name: 'trees' }).waitFor();

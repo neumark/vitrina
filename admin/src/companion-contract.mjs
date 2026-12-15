@@ -16,11 +16,19 @@ const provenance = { okfCommit: match('^[a-f0-9]{40}$'), okfTree: match('^[a-f0-
 const scaffold = { root: string, files: strings, viewer: pin, dryRun: boolean };
 const release = { appId, dataId: string, activated: boolean };
 const preview = plan => object({ approval: approval.properties.approval, plan });
+const choice = object({ path: string, title: string, count, kinds: strings });
 
 const methods = [
   ['status', 'Show instance status', 'Read basic information about the selected local project.', empty,
     object({ version: { const: 1 }, mode: { enum: ['install', 'admin'] }, root: string },
       { name: string, appPath: string, credentialsConfigured: boolean, dirtyOKF: boolean })],
+  ['case-options', 'List display case collections', 'Read collection titles, paths and media counts from the prepared catalog.',
+    object({ offset: count }), object({ selected: string, writable: boolean, indexed: boolean, total: count,
+      collections: { type: 'array', items: choice } })],
+  ['plan-case', 'Review display case', 'Preview the opening collection for the home page.',
+    object({ path: string }), preview(object({ path: string, title: string }))],
+  ['case', 'Save display case', 'Set the opening collection in local config.json.',
+    approval, object({ path: string })],
   ['check-sources', 'Check read access', 'Read the inventory from the configured sources.', empty,
     object({ readAccess: boolean, files: count })],
   ['check-inventory', 'Check inventory transport', 'Scan the configured storage and compare it with committed OKF.', empty,
@@ -37,18 +45,18 @@ const methods = [
       viewerTag: pin.properties.tag, viewerSha256: pin.properties.sha256,
     }, { accent: match('^(?:#[A-Fa-f0-9]{6})?$') }),
     preview(object(scaffold))],
-  ['install', 'Create local project', 'Create the reviewed project after confirmation in the CLI terminal.', approval, object(scaffold)],
+  ['install', 'Create local project', 'Create the reviewed project.', approval, object(scaffold)],
   ['plan-stage', 'Review staging', 'Preview immutable assets to stage on the configured storage.', empty,
     preview(object({ ...release, dryRun: boolean, paths: strings }))],
-  ['stage', 'Stage a release', 'Write immutable release assets after confirmation in the CLI terminal.', approval,
+  ['stage', 'Stage a release', 'Write immutable release assets.', approval,
     object({ ...release, staged: strings })],
   ['plan-deploy', 'Review activation', 'Preview release assets, OKF updates and the live entry point.', empty,
     preview(object({ ...release, dryRun: boolean, paths: strings, okfPaths: strings, entryPoint: string }))],
-  ['deploy', 'Activate a release', 'Publish the reviewed release and OKF after confirmation in the CLI terminal.', approval,
+  ['deploy', 'Activate a release', 'Publish the reviewed release and OKF.', approval,
     object({ ...release, previousAppId: { anyOf: [appId, { type: 'null' }] }, staged: strings, publishedOKF: strings, entryPoint: string })],
   ['plan-rollback', 'Review rollback', 'Verify a retained release and preview the entry point change.', object({ appId }),
     preview(object({ ...release, dryRun: boolean, entryPoint: string, checkedAssets: count }))],
-  ['rollback', 'Roll back the entry point', 'Switch to a retained release after confirmation in the CLI terminal.', approval,
+  ['rollback', 'Roll back the entry point', 'Switch to a retained release.', approval,
     object({ ...release, entryPoint: string }, { alreadyActive: boolean })],
 ];
 

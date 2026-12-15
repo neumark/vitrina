@@ -32,7 +32,7 @@
 ## Implementation verification
 
 - `npm run test:browser` now exercises a synthetic HTTPS Storage Box release, from packaged archive through deploy and rollback. It checks same-origin WASM, one book card and two available editions, a missing member, stable file links, no JSON catalog fetch during indexed browsing, and Apache fallback only after SQLite failure.
-- `scripts/admin-browser-check.mjs` runs the real wizard against the encrypted Node endpoint through a fixture host. It creates a project from a packed CLI, prepares a checksum-pinned viewer, indexes a committed OKF tree and activates against disposable storage. A declined terminal confirmation and a changed storage target both leave the entry point unwritten. It then reopens the project read-only. `test/admin-server.test.mjs` checks a sibling stage, replay, unapproved methods and stale preview receipts. These checks do not exercise consent in the deployed host.
+- `scripts/admin-browser-check.mjs` runs the real wizard against the encrypted Node endpoint through a fixture host. It creates a project from a packed CLI, prepares a checksum-pinned viewer, indexes a committed OKF tree, saves a display case selection and activates against disposable storage. Cancelling in the browser and changing the storage target both leave the entry point unwritten. It then reopens the project read-only. `test/admin-server.test.mjs` checks unapproved methods and stale preview receipts. These checks do not exercise consent in the deployed host.
 
 ## Production pilot
 

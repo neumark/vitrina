@@ -76,6 +76,7 @@ export async function planDeploy(configPath = 'config.json', distPath = 'dist', 
   const publicConfig = JSON.parse(await readFile(join(dist, 'config.json'), 'utf8'));
   if (publicConfig.operator) throw new Error('Operator settings in browser config');
   if (config.site.basePath && publicConfig.site?.basePath !== config.site.basePath) throw new Error('Staged app base path differs from instance config');
+  if (publicConfig.site?.caseCollection !== config.site.caseCollection) throw new Error('Display case changed. Prepare the viewer and catalog before deploying.');
   const pointer = validate(pointerSchema, JSON.parse(await readFile(join(dist, 'data/current.json'), 'utf8')));
   if (!pointer.okf || !pointer.sqlite) throw new Error('Deploy requires a committed OKF SQLite index');
   readCommittedOKF(instance, pointer.okf);

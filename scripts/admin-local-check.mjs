@@ -36,33 +36,8 @@ try {
     const [archive] = JSON.parse(execFileSync('npm', ['pack', '--json', '--pack-destination', temp], { encoding: 'utf8' }));
     command.push('--package', join(temp, archive.filename));
   }
-  // The actual CLI requires a TTY for its service-owned confirmation. For the
-  // optional disposable install, give it one and forward the test's input.
-  const terminal = `
-import errno, os, pty, select, sys
-pid, tty = pty.fork()
-if pid == 0:
-    os.execv(sys.argv[1], sys.argv[1:])
-inputs = [tty, 0]
-while True:
-    ready, _, _ = select.select(inputs, [], [])
-    for fd in ready:
-        try:
-            data = os.read(fd, 8192)
-        except OSError as error:
-            if error.errno != errno.EIO:
-                raise
-            data = b""
-        if not data:
-            if fd == tty:
-                _, status = os.waitpid(pid, 0)
-                sys.exit(os.waitstatus_to_exitcode(status))
-            inputs.remove(fd)
-        else:
-            os.write(1 if fd == tty else tty, data)
-`;
-  cli = spawn(create ? 'python3' : command[0], create ? ['-u', '-c', terminal, ...command] : command.slice(1), {
-    env: { ...process.env, PATH: shim + ':' + process.env.PATH }, stdio: [create ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+  cli = spawn(command[0], command.slice(1), {
+    env: { ...process.env, PATH: shim + ':' + process.env.PATH }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   const link = await new Promise((resolve, reject) => {
     let stdout = '';
@@ -79,6 +54,9 @@ while True:
   const launch = JSON.parse(new URLSearchParams(url.hash.slice(1)).get('ir-companion'));
   browser = await chromium.launch({ channel: 'chrome' });
   const context = await browser.newContext();
+  await context.route(github, route => route.fulfill({
+    headers: { 'access-control-allow-origin': host }, json: { default_branch: 'main', private: false },
+  }));
   await context.route(`${github}/**`, route => {
     const req = route.request();
     const path = new URL(req.url()).pathname.replace('/repos/neumark/vitrina/', '');
@@ -108,28 +86,27 @@ while True:
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  page.on('console', message => {
-    if (message.text().startsWith('Local companion source rejected:')) errors.push(message.text());
-  });
   let posts = 0;
   page.on('request', request => {
     if (new URL(request.url()).origin === launch.origin && request.method() === 'POST') posts++;
   });
   try {
     await page.goto(link, { waitUntil: 'domcontentloaded' });
-    const inspect = page.getByRole('button', { name: 'Inspect local companion' });
+    const inspect = page.getByRole('button', { name: /^(See what it offers|Inspect local companion)$/ });
     await inspect.waitFor({ timeout: 45_000 });
     assert.equal(new URL(page.url()).hash, '');
     assert.equal(posts, 0);
     await inspect.click();
-    const allow = page.getByRole('button', { name: 'Allow these methods' });
+    const allow = page.getByRole('button', { name: /^Allow( these methods)?$/ });
     await allow.waitFor({ timeout: 15_000 });
     assert.equal(posts, 1, 'Only describe may be sent before Allow');
     await allow.click();
-    const wizard = page.frameLocator('iframe[title="Verified local companion stage"]').frameLocator('iframe[title="Local companion app"]');
+    const preview = await page.locator('iframe[title="Sandpack Preview"]').first().elementHandle();
+    const wizard = await preview.contentFrame();
+    assert.ok(wizard, 'Expected the ordinary workbench preview');
     await wizard.getByRole('heading', { name: 'Install Vitrina' }).waitFor({ timeout: 20_000 });
     await wizard.getByText(instance, { exact: true }).waitFor();
-    assert.equal(await wizard.locator('body').evaluate(() => self.origin), 'null');
+    assert.equal(await wizard.evaluate(() => location.hash.includes('ir-companion')), false);
     await wizard.getByLabel('Site name').fill('Synthetic local companion');
     await wizard.getByLabel('Viewer GitHub release tag').fill('v0.2.0');
     await wizard.getByLabel('Viewer archive SHA-256').fill('a'.repeat(64));
@@ -139,34 +116,61 @@ while True:
     await assert.rejects(stat(instance), { code: 'ENOENT' });
     assert.equal(posts, 4, 'describe, attach, status and plan; catalog is host-local');
     if (create) {
-      const approval = new Promise((resolve, reject) => {
-        let output = '';
-        const timer = setTimeout(() => {
-          cli.stdout.off('data', onOutput);
-          reject(new Error('CLI did not ask for terminal confirmation'));
-        }, 10_000);
-        const onOutput = chunk => {
-          output = (output + chunk).slice(-4096);
-          if (!output.includes('Type install to approve')) return;
-          cli.stdout.off('data', onOutput);
-          clearTimeout(timer);
-          resolve();
-        };
-        cli.stdout.on('data', onOutput);
-      });
-      await wizard.getByRole('button', { name: 'Request install' }).click();
-      await approval;
-      await assert.rejects(stat(instance), { code: 'ENOENT' });
-      cli.stdin.write('install\n');
+      await wizard.getByRole('button', { name: 'Create project' }).click();
       await wizard.getByRole('heading', { name: 'Synthetic local companion' }).waitFor({ timeout: 100_000 });
+      await wizard.getByText('Prepare the viewer and catalog under', { exact: false }).waitFor();
       assert.equal((await stat(join(instance, '.env'))).mode & 0o777, 0o600);
       const top = execFileSync('git', ['-C', instance, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
       assert.equal(await realpath(top), await realpath(instance));
     }
+    const menu = page.getByRole('button', { name: 'Platform menu' });
+    const before = posts;
+    await menu.click();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.waitForURL('**/edit/github/**');
+    await wizard.getByRole('heading', { name: create ? 'Synthetic local companion' : 'Review install' }).waitFor();
+    assert.equal(posts, before, 'Entering edit mode preserves the running app');
+    assert.equal(await preview.evaluate(frame => frame.isConnected), true);
+    // The standard editor and file explorer are themselves apps. Identify the
+    // editor by its entry source rather than relying on iframe ordering.
+    await page.waitForFunction(() => document.querySelectorAll('iframe[title="Sandpack Preview"]').length >= 3);
+    const { code, editor } = await Promise.any(page.frames().map(async frame => {
+      const content = frame.locator('.cm-content').filter({ hasText: 'mountWizard' }).first();
+      await content.waitFor({ timeout: 45_000 });
+      return { code: content, editor: frame };
+    }));
+    const catalog = frame => frame.evaluate(() =>
+      globalThis.__immediatelyRun__.transport.protocolRequest('companion', 'catalog', [{}]));
+    assert.equal((await catalog(editor)).code, 'forbidden', 'The editor has no companion access');
+    await preview.evaluate(frame => {
+      function onError(event) {
+        if (event.source !== frame.contentWindow || event.data?.action !== 'show-error') return;
+        window.removeEventListener('message', onError);
+        frame.dataset.compileFailed = 'true';
+      }
+      window.addEventListener('message', onError);
+    });
+    await code.click();
+    await page.keyboard.press('ControlOrMeta+Home');
+    await page.keyboard.insertText('const = ;\n');
+    await page.waitForFunction(frame => frame.dataset.compileFailed === 'true', preview);
+    assert.equal(posts, before, 'A failed build neither invokes nor disconnects');
+    await page.getByText(/This app failed to load/).first().waitFor();
+    await code.click();
+    await code.press('ControlOrMeta+a');
+    await page.keyboard.insertText(`document.title = 'Edited Vitrina';\n${git('show', `${revision}:admin/src/entry.ts`)}`);
+    await wizard.waitForFunction(() => document.title === 'Edited Vitrina');
+    if (create) await wizard.getByText('Prepare the viewer and catalog under', { exact: false }).waitFor();
+    else await wizard.getByText(instance, { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Run', exact: true }).click();
+    await page.waitForURL('**/present/github/**');
+    assert.equal(posts, before + (create ? 2 : 1), 'Edited app requested project data without a new describe or attach');
+    await menu.click();
     await page.getByRole('button', { name: 'Disconnect' }).click();
-    await wizard.getByRole('heading', { name: 'Install Vitrina' }).waitFor({ state: 'detached' });
-    console.log(`Chrome ${browser.version()}: local host compiled and ran the pinned Vitrina wizard, attached the real CLI and ${
-      create ? 'created the disposable instance after terminal approval' : 'read the install plan'}.`);
+    await page.getByRole('button', { name: 'Disconnect' }).waitFor({ state: 'hidden' });
+    assert.equal((await catalog(wizard)).code, 'forbidden', 'Disconnect revoked the running preview');
+    console.log(`Chrome ${browser.version()}: edited and recompiled Vitrina with one CLI attachment, checked isolation and disconnect, and ${
+      create ? 'created the disposable instance from the browser' : 'read the install plan'}.`);
   } catch (error) {
     const reason = await page.getByRole('alert').first().textContent({ timeout: 1000 }).catch(() => undefined);
     const detail = [reason, ...errors, error.message].filter(Boolean).join('\n').replaceAll(launch.secret, '[launch secret]');

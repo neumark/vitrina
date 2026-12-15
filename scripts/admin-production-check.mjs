@@ -30,8 +30,6 @@ try {
   }
   session = await startAdminServer({
     directory, mode: adopted ? 'admin' : 'install', revision, baseURL, readOnly: Boolean(adopted), packageArchive,
-    // --create is restricted above to the disposable fixture instance.
-    confirmEffect: async effect => create && effect.operation === 'install' && effect.root === directory,
   });
   browser = await chromium.launch({ channel: 'chrome' });
   const context = await browser.newContext();
@@ -98,10 +96,9 @@ try {
   const url = new URL(session.launchUrl);
   if (foreignMount) url.pathname = url.pathname.replace(/\/bundle\/admin\/$/, '/');
   await page.goto(url.href, { waitUntil: 'domcontentloaded' });
-  const wizard = page.frameLocator('iframe[title="Verified local companion stage"]')
-    .frameLocator('iframe[title="Local companion app"]');
-  const inspect = page.getByRole('button', { name: 'Inspect local companion', exact: true });
-  const allow = page.getByRole('button', { name: 'Allow these methods', exact: true });
+  const wizard = page.frameLocator('iframe[title="Sandpack Preview"]').first();
+  const inspect = page.getByRole('button', { name: 'See what it offers', exact: true });
+  const allow = page.getByRole('button', { name: 'Allow', exact: true });
   try {
     await page.waitForFunction(() => !window.location.hash.includes('ir-companion'), undefined, { timeout: 15_000 });
   } catch {
@@ -123,7 +120,8 @@ try {
       if (await retry.isVisible()) await retry.click();
       await wizard.getByRole('heading', { name: adopted ? 'Vitrina administration' : 'Install Vitrina', exact: true })
         .waitFor({ timeout: 45_000 });
-      await wizard.getByText('Local project:', { exact: false }).waitFor({ timeout: 10_000 });
+      if (adopted) await wizard.getByText('Project and publishing', { exact: true }).click();
+      await wizard.getByText('Local project:', { exact: false }).filter({ visible: true }).waitFor({ timeout: 10_000 });
     } catch {
       const alert = await wizard.getByRole('alert').first().textContent({ timeout: 2000 }).catch(() => undefined);
       throw new Error(alert || 'Production did not open the Vitrina stage. Check GitHub access and the deployed host revision.');
@@ -144,7 +142,7 @@ try {
       await wizard.getByRole('button', { name: 'Review local setup' }).click();
       await wizard.getByRole('heading', { name: 'Review install' }).waitFor();
       await assert.rejects(stat(directory), { code: 'ENOENT' });
-      await wizard.getByRole('button', { name: 'Request install' }).click();
+      await wizard.getByRole('button', { name: 'Create project' }).click();
       const installed = wizard.getByRole('heading', { name: 'Vitrina production smoke fixture' });
       const error = wizard.getByRole('alert');
       await installed.or(error).waitFor({ timeout: hostBuild ? 25_000 : 100_000 }).catch(async () => {
