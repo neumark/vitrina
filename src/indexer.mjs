@@ -16,34 +16,40 @@ import { readCommittedOKF } from './committed-okf.mjs';
 import { folderLabels } from './folder-labels.mjs';
 
 const origin = 'https://inventory.invalid/';
-const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
 
-export function parseRsyncListing(output) {
+export function parseRsyncListing(output, queue = false) {
   const paths = [];
   for (const line of output.split(/\r?\n/).filter(Boolean)) {
     if (/^(?:total size is|sent |received )/.test(line)) continue;
-    const match = /^([dl-])[rwxstST-]{9}\s+\d+\s+\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2}:\d{2}\s+(.+)$/.exec(line);
+    const match = /^([dl-])[rwxstST-]{9}\s+[\d,]+\s+\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2}:\d{2} (.+)$/.exec(line);
     if (!match) throw new Error('Unrecognized physical inventory listing');
-    if (match[2].split('/').includes('incoming')) continue;
+    if (!queue && match[2].split('/').includes('incoming')) continue;
     if (match[1] === 'l') throw new Error('Symlink in physical inventory');
-    if (match[1] === 'd') continue;
-    paths.push(key('/' + match[2]));
+    if (match[1] === 'd' && (!queue || match[2] === '.')) continue;
+    paths.push(key('/' + match[2]) + (match[1] === 'd' ? '/' : ''));
   }
   return paths;
 }
 
-function rsyncList(remote, port) {
+export function rsyncRoot(remote) {
   const [host, base, extra] = remote.split(':');
-  if (extra || !/^[\w.-]+$/.test(host || '') || !/^[\w/.-]+$/.test(base || '') || base.startsWith('/') || base.split('/').some(part => part === '.' || part === '..'))
+  if (extra !== undefined || !/^\w[\w.-]*$/.test(host || '') || !/^[\w/.-]+$/.test(base || '') || base.startsWith('/') || base.split('/').some(part => part === '.' || part === '..'))
     throw new Error('Unsafe inventory remote');
-  return new Promise((ok, no) => {
-    const child = spawn('rsync', ['-r', '--exclude=incoming/', '--list-only', '-e', `ssh -o BatchMode=yes -o ConnectTimeout=8 -p ${port}`, '--', host + ':' + quote(base.replace(/\/$/, '') + '/')], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000, shell: false });
+  return host + ':' + base.replace(/\/$/, '') + '/';
+}
+
+export async function rsyncList(remote, port, queue = false) {
+  const source = rsyncRoot(remote);
+  const listing = await new Promise((ok, no) => {
+    const child = spawn('rsync', ['-rl', ...(queue ? [] : ['--exclude=incoming/']), '--list-only', '-e', `ssh -o BatchMode=yes -o ConnectTimeout=8 -p ${port}`, '--', source], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000, shell: false });
+    child.stdout.setEncoding('utf8');
     let output = '', stderr = '';
     child.stdout.on('data', chunk => { output += chunk; if (output.length > 10 * 1024 * 1024) child.kill(); });
     child.stderr.on('data', chunk => { stderr += chunk; });
     child.on('error', no);
-    child.on('close', code => code === 0 && output.length <= 10 * 1024 * 1024 ? ok(parseRsyncListing(output)) : no(new Error('Physical inventory failed or exceeded its limit: ' + stderr.slice(0, 200))));
+    child.on('close', code => code === 0 && output.length <= 10 * 1024 * 1024 ? ok(output) : no(new Error('Physical inventory failed or exceeded its limit: ' + stderr.slice(0, 200))));
   });
+  return parseRsyncListing(listing, queue);
 }
 
 export async function physicalInventory(config, instanceRoot) {
@@ -75,7 +81,7 @@ export async function physicalInventory(config, instanceRoot) {
   return files;
 }
 
-export async function buildIndex(configPath = 'config.json', out = 'dist/data', { dryRun = false, operatorConfig, committedOKF = true } = {}) {
+export async function buildIndex(configPath = 'config.json', out = 'dist/data', { dryRun = false, operatorConfig, committedOKF = true, requiredPaths = [] } = {}) {
   const absolute = resolve(configPath), instance = dirname(absolute);
   const { config: original } = await loadOperatorConfig(absolute, operatorConfig);
   // Every new release binds the published Markdown and search model ([VIT-47](../tickets/VIT-47.md)).
@@ -116,6 +122,10 @@ export async function buildIndex(configPath = 'config.json', out = 'dist/data', 
     },
   });
   if (catalog.items.length !== files.length) throw new Error('Physical inventory and catalog membership differ');
+  if (requiredPaths.length) {
+    const indexed = new Set(catalog.items.map(item => item.path));
+    for (const path of requiredPaths) if (!indexed.has(path)) throw new Error('Missing incoming media in catalog: ' + path);
+  }
   const present = new Set(files);
   const missingEditions = groups.flatMap(group => group.members.filter(member => !present.has(member.path))
     .map(member => ({ id: group.id, path: member.path })));

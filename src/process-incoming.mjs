@@ -52,7 +52,33 @@ function makeCommit(root, dir, base, notes) {
     git(root, ['update-index', '--add', '--cacheinfo', '100644', blob, 'library' + path], { env });
   }
   const tree = git(root, ['write-tree'], { env });
-  return git(root, ['commit-tree', tree, '-p', base, '-m', 'Add reviewed incoming media']);
+  return git(root, ['commit-tree', tree, '-p', base, '-m', 'Add incoming media']);
+}
+
+function payload(job, file) {
+  return job.loose ? file.source : job.path + 'files/' + file.path + '.bin';
+}
+
+const originalPath = (dir, i, file) => join(dir, `original-${i}` + extname(file.path));
+
+async function looseBatch(work, loose, store) {
+  const pointer = join(work, 'loose.json');
+  const pending = JSON.parse(await optional(pointer, 'null'));
+  if (pending) return pending;
+  if (!loose.length) return;
+  const id = randomUUID(), path = 'loose:' + id;
+  const dir = join(work, digest(path));
+  await privateDir(dir);
+  const files = [];
+  for await (const staged of store.stage(loose.map(file => file.source))) {
+    for (const [i, file] of loose.entries()) {
+      const info = await store.snapshot(file.source, null, originalPath(dir, i, file), staged);
+      files.push({ ...file, ...info });
+    }
+  }
+  const marker = { version: 1, batchId: id, files };
+  validateBatch(marker, id);
+  return { parent: '/', path, id, loose: marker };
 }
 
 async function prepare({ files, job, dir, config, store, ledger, save, policy, activate }) {
@@ -64,17 +90,21 @@ async function prepare({ files, job, dir, config, store, ledger, save, policy, a
     outputs.add(fold(path));
     return { path, file };
   });
-  await store.verifyTree(job.path, files);
+  if (!job.loose) {
+    await store.verifyTree(job.path, files);
+    if (!ledger.prepared.length) {
+      for await (const staged of store.stage(files.map(file => payload(job, file)))) {
+        for (const [i, file] of files.entries())
+          await store.snapshot(payload(job, file), file, originalPath(dir, i, file), staged);
+      }
+    }
+  }
   const results = [];
   for (const [i, { path, file }] of plans.entries()) {
-    const original = join(dir, `original-${i}` + extname(file.path));
+    const original = originalPath(dir, i, file);
     const saved = ledger.prepared[i];
-    if (!saved) await store.snapshot(job.path + 'files/' + file.path + '.bin', file, original);
-    else {
-      // Recheck the remote bytes at publication, not every cron tick.
-      if (activate) await store.snapshot(job.path + 'files/' + file.path + '.bin', file);
-      if ((await fileDigest(original)) !== file.sha256) throw new Error('Archived original changed');
-    }
+    if (activate) await store.snapshot(payload(job, file), file);
+    if ((await fileDigest(original)) !== file.sha256) throw new Error('Archived original changed');
     const target = join(dir, `media-${i}-${randomUUID()}` + extname(path));
     const output = saved ? saved.output : await convert(original, file.path, target);
     const sha256 = await fileDigest(output);
@@ -146,7 +176,7 @@ async function processJob(ctx, job) {
   const dir = join(work, digest(job.path));
   await privateDir(dir);
   const file = join(dir, 'receipt.json');
-  const marker = await store.manifest(job.path + 'ready.json');
+  const marker = job.loose || await store.manifest(job.path + 'ready.json');
   const files = validateBatch(marker, job.id);
   const identity = fingerprint([job.path, marker]);
   const ledger = JSON.parse(await optional(file, 'null')) ?? {
@@ -158,10 +188,10 @@ async function processJob(ctx, job) {
     sent: [],
   };
   if (ledger.identity !== identity) throw new Error('Batch identity changed');
-  if (activate && review !== ledger.review) return { state: 'not selected' };
+  if (activate && !ctx.automatic && review !== ledger.review) return { state: 'not selected' };
   const save = () => atomicJSON(file, ledger);
   const status = (state, releaseId) =>
-    remote.writeMutable(
+    !job.loose && remote.writeMutable(
       job.path + 'status.json',
       Buffer.from(JSON.stringify({ version: 1, batchId: job.id, state, releaseId })),
     );
@@ -184,7 +214,7 @@ async function processJob(ctx, job) {
       ledger.policy = fingerprint([config, policy]);
       ledger.review = fingerprint([identity, ledger.base, priorHash, outputs, ledger.notes, ledger.policy]);
       await save();
-      if (!activate || review !== ledger.review) {
+      if (!activate || (!ctx.automatic && review !== ledger.review)) {
         await status('awaiting review');
         if (activate) throw new Error('Review expired: Git, release, policy or prepared data changed');
         return { state: 'awaiting review', review: ledger.review, receipt: file };
@@ -192,8 +222,11 @@ async function processJob(ctx, job) {
       ledger.approved = ledger.review;
       ledger.commit = makeCommit(root, dir, ledger.base, ledger.notes);
       await save();
+      // Pin the exact loose inputs only once publication can start. Before
+      // this point operators can fix invalid files and rescan the queue.
+      if (job.loose) await atomicJSON(join(work, 'loose.json'), job);
     }
-    if (!activate || ledger.approved !== review)
+    if (!activate || (!ctx.automatic && ledger.approved !== review))
       return { state: 'awaiting review', review: ledger.approved, receipt: file };
     if (
       ledger.approved !==
@@ -229,7 +262,9 @@ async function processJob(ctx, job) {
       await checkpoint('commit');
     }
     if (!ledger.release) {
-      const result = await buildIndex(configPath, join(dist, 'data'), { operatorConfig, committedOKF: true });
+      const result = await buildIndex(configPath, join(dist, 'data'), {
+        operatorConfig, committedOKF: true, requiredPaths: outputs.map(output => output.path),
+      });
       if (result.okfCommit !== ledger.commit || result.dirtyOKF) throw new Error('Index input changed');
       const plan = await planDeploy(configPath, dist, { operatorConfig });
       ledger.release = result.release;
@@ -264,12 +299,30 @@ async function processJob(ctx, job) {
     ledger.published = true;
     await save();
   }
-  // Retain payloads by default. Only retire the pending entry, never delete an original.
+  // The reviewed worker retains payloads. Automatic processing keeps the local archive.
+  if (ctx.automatic) {
+    if (ledger.policy !== fingerprint([config, policy])) throw new Error('Cleanup target changed');
+    await store.refresh();
+    for (const [i, input] of files.entries()) {
+      const path = payload(job, input);
+      if (ledger.removed?.includes(path)) continue;
+      const folder = dirname(path) + '/';
+      if (ledger.removing === path && !(await store.list(folder)).includes(basename(path))) continue;
+      if (await fileDigest(originalPath(dir, i, input)) !== input.sha256) throw new Error('Archived original changed');
+      await store.snapshot(ledger.prepared[i].path, ledger.prepared[i]);
+      ledger.removing = path;
+      await save();
+      const etag = await store.snapshot(path, input);
+      await remote.removeOwned(path, etag);
+      (ledger.removed ??= []).push(path);
+      await save();
+    }
+  }
   await status('published', ledger.release);
   await checkpoint('cleanup');
   ledger.finished = true;
   await save();
-  return { state: 'published', releaseId: ledger.release };
+  return { state: 'published', releaseId: ledger.release, paths: ledger.prepared.map(item => item.path) };
 }
 
 export async function processIncoming({
@@ -278,14 +331,19 @@ export async function processIncoming({
   apply = false,
   activate = false,
   review,
+  automatic = false,
   checkpoint = async () => {},
 } = {}) {
-  if (activate && (!apply || !digestPattern.test(review)))
+  if (automatic) activate = apply;
+  if (!automatic && activate && (!apply || !digestPattern.test(review)))
     throw new Error('Activation requires --apply --review DIGEST');
   const { root, config } = await loadOperatorConfig(configPath, operatorConfig);
   if (!config.site.basePath) throw new Error('Incoming requires site.basePath');
-  const store = await queueStore(config, root);
-  if (!apply) return store.discover();
+  const baseStorage = JSON.parse(await readFile(configPath, 'utf8')).operator?.storage;
+  const source = automatic && config.operator?.storage?.type === 'webdav' && baseStorage?.type === 'rsync'
+    ? baseStorage : undefined;
+  const store = await queueStore(config, root, source);
+  if (!apply) return store.discover(automatic);
   const local = join(root, '.vitrina'),
     work = join(local, 'incoming'),
     lock = join(work, 'lock');
@@ -296,7 +354,11 @@ export async function processIncoming({
   });
   try {
     const policy = JSON.parse(await optional(join(local, 'incoming.json'), '{}'));
-    const { jobs, unmanaged, partial } = await store.discover();
+    const { jobs, unmanaged, partial, loose } = await store.discover(automatic);
+    if (automatic) {
+      const job = await looseBatch(work, loose, store);
+      if (job) jobs.unshift(job);
+    }
     const results = [];
     for (const job of jobs) {
       try {
@@ -311,14 +373,16 @@ export async function processIncoming({
             policy,
             review,
             activate,
+            automatic,
             dist: join(root, 'dist'),
             checkpoint,
           },
           job,
         );
         results.push({ path: job.path, ...result });
+        if (job.loose) await rm(join(work, 'loose.json'));
       } catch (error) {
-        await store.remote
+        if (!job.loose && !automatic) await store.remote
           .writeMutable(
             job.path + 'status.json',
             Buffer.from(
@@ -335,7 +399,7 @@ export async function processIncoming({
         if (activate) break;
       }
     }
-    if (activate && !results.some((job) => job.state !== 'not selected'))
+    if (!automatic && activate && !results.some((job) => job.state !== 'not selected'))
       throw new Error('No matching batch; prepare and review again');
     return { results, partial, unmanaged };
   } finally {

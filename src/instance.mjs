@@ -60,6 +60,7 @@ export async function scaffoldInstance(directory, settings, { apply = false, pac
     scripts: {
       admin: 'vitrina admin', check: 'vitrina check', build: 'vitrina prepare-viewer',
       refresh: 'vitrina refresh', deploy: 'vitrina deploy --require-review', rollback: 'vitrina rollback --require-review',
+      'process-incoming': 'vitrina process-incoming',
     },
   };
   const temp = await mkdtemp(join(parent, '.vitrina-instance-'));

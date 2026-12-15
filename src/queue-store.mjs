@@ -1,18 +1,56 @@
-// Bounded local and WebDAV queue access ([VIT-52](../tickets/VIT-52.md)).
+// Bounded local, rsync and WebDAV queue access ([VIT-52](../tickets/VIT-52.md)).
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { tmpdir } from 'node:os';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { lstat, readdir, rename, rm, mkdir } from 'node:fs/promises';
+import { lstat, readdir, rename, rm, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { fileURL, key } from './core.mjs';
 import { storageFetch } from './webdav.mjs';
 import { deployTransport } from './deploy.mjs';
-import { batchId, boundedText, children, maxManifest, validPath } from './incoming.mjs';
+import { batchId, boundedText, children, formats, maxManifest, validPath } from './incoming.mjs';
+import { rsyncList, rsyncRoot } from './indexer.mjs';
 import { excluded } from './sources.mjs';
 
-export async function queueStore(config, root) {
+// A literal file list keeps contributor filenames out of the remote shell.
+async function* download(storage, paths, limit) {
+  const dir = await mkdtemp(join(tmpdir(), 'vitrina-incoming-'));
+  try {
+    const list = join(dir, 'paths'), dest = join(dir, 'data');
+    await mkdir(dest);
+    await writeFile(list, paths.map(path => key(path).slice(1)).join('\n') + '\n');
+    await promisify(execFile)('rsync', [
+      '-t', '--files-from=' + list, '--max-size=' + limit, '-e',
+      `ssh -o BatchMode=yes -o ConnectTimeout=8 -p ${storage.sshPort}`,
+      '--', rsyncRoot(storage.remote), dest + '/',
+    ], { timeout: 1800000 });
+    for (const path of paths) {
+      const file = join(dest, path);
+      if (!(await lstat(file)).isFile()) throw new Error('Missing or unsafe rsync payload');
+    }
+    yield dest;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+export async function queueStore(config, root, source) {
   const storage = { ...config.operator?.storage };
-  if (!['local', 'webdav'].includes(storage.type)) throw new Error('Incoming requires local or WebDAV storage');
+  if (!['local', 'webdav', 'rsync'].includes(storage.type)) throw new Error('Missing incoming storage');
+  const rsync = storage.type === 'rsync' ? storage : source;
+  let directory;
+  async function refresh() {
+    if (!rsync) return;
+    directory = new Map();
+    for (const path of await rsyncList(rsync.remote, rsync.sshPort, true)) {
+      const split = path.lastIndexOf('/', path.length - 2) + 1;
+      const parent = path.slice(0, split);
+      if (!directory.has(parent)) directory.set(parent, []);
+      directory.get(parent).push(path.slice(split));
+    }
+  }
   if (storage.type === 'local') storage.root = resolve(root, storage.root);
   const remote = await deployTransport(storage, root);
   const fetcher = storage.type === 'webdav' && (await storageFetch(storage, root));
@@ -33,6 +71,7 @@ export async function queueStore(config, root) {
   async function list(path) {
     if (--budget < 0) throw new Error('Queue scan limit exceeded');
     if (path !== '/') key(path.slice(0, -1));
+    if (rsync) return (directory.get(path) || []).sort();
     if (fetcher) {
       const url = path === '/' ? storage.url : fileURL(path.slice(0, -1), storage.url) + '/';
       return children(await boundedText(await get(url), 10 * 2 ** 20), url);
@@ -47,47 +86,70 @@ export async function queueStore(config, root) {
       .sort();
   }
   async function manifest(path) {
+    if (storage.type === 'rsync') {
+      for await (const dir of download(storage, [path], maxManifest))
+        return JSON.parse(await boundedText(new Response(createReadStream(join(dir, path)))));
+    }
     if (fetcher) return JSON.parse(await boundedText(await get(fileURL(path, storage.url))));
     const file = await local(path, false);
     if ((await lstat(file)).size > maxManifest) throw new Error('Oversized manifest');
     return JSON.parse(await boundedText(new Response(createReadStream(file))));
   }
-  async function stream(path) {
-    if (!fetcher) return createReadStream(await local(key(path), false));
+  async function* stream(path, limit, headers) {
+    if (storage.type === 'rsync') {
+      for await (const dir of download(storage, [path], limit)) yield* createReadStream(join(dir, path));
+      return;
+    }
+    if (!fetcher) return yield* createReadStream(await local(key(path), false));
     const response = await get(fileURL(path, storage.url), 600000);
     if (response.status !== 200) {
       await response.body?.cancel();
       throw new Error('Missing media');
     }
-    return response.body;
+    headers.etag = response.headers.get('etag');
+    yield* response.body;
   }
-  async function snapshot(path, file, target) {
+  async function snapshot(path, file, target, staged) {
     const hash = createHash('sha256');
+    const headers = {};
     let bytes = 0;
     async function* checked() {
-      for await (const chunk of await stream(path)) {
-        if ((bytes += chunk.length) > file.bytes) throw new Error('Oversized payload');
+      const source = staged ? createReadStream(join(staged, path)) : stream(path, file?.bytes ?? 8 * 2 ** 30, headers);
+      for await (const chunk of source) {
+        if ((bytes += chunk.length) > (file?.bytes ?? 8 * 2 ** 30)) throw new Error('Oversized payload');
         hash.update(chunk);
         yield chunk;
       }
-      if (bytes !== file.bytes || hash.digest('hex') !== file.sha256) throw new Error('Payload changed');
+      if (file && (bytes !== file.bytes || hash.digest('hex') !== file.sha256)) throw new Error('Payload changed');
     }
     if (!target) {
       for await (const _ of checked()) {
         /* verify only */
       }
-      return;
+      return headers.etag;
     }
     await mkdir(dirname(target), { recursive: true, mode: 0o700 });
     const temp = target + '.' + randomUUID();
     try {
       await pipeline(checked(), createWriteStream(temp, { flags: 'wx', mode: 0o600 }));
       await rename(temp, target);
+      if (!file) return { bytes, sha256: hash.digest('hex') };
     } finally {
       await rm(temp, { force: true });
     }
   }
-  async function discover() {
+  async function discover(automatic = false) {
+    await refresh();
+    const loose = [];
+    async function collect(parent, path, relative) {
+      if (!validPath(relative.replace(/\/$/, ''))) unmanaged.push(path);
+      else if (relative.endsWith('/')) {
+        for (const name of await list(path)) await collect(parent, path + name, relative + name);
+      } else if (formats.test(relative)) {
+        loose.push({ source: path, path: parent.slice(1) + relative });
+        if (loose.length > 1000) throw new Error('Loose upload limit exceeded');
+      } else unmanaged.push(path);
+    }
     const jobs = [],
       unmanaged = [],
       partial = [];
@@ -98,7 +160,8 @@ export async function queueStore(config, root) {
             const id = entry.slice(0, -1),
               path = parent + name + entry;
             if (!entry.endsWith('/') || !batchId.test(id)) {
-              unmanaged.push(path);
+              if (automatic) await collect(parent, path, entry);
+              else unmanaged.push(path);
               continue;
             }
             const contents = await list(path);
@@ -124,7 +187,7 @@ export async function queueStore(config, root) {
       }
     }
     await visit('/');
-    return { jobs, unmanaged, partial };
+    return { jobs, unmanaged, partial, ...(automatic ? { loose } : {}) };
   }
   async function verifyTree(path, files) {
     const expected = new Set();
@@ -141,5 +204,9 @@ export async function queueStore(config, root) {
     await check('');
     if (expected.size) throw new Error('Incomplete payload');
   }
-  return { remote, list, manifest, snapshot, discover, verifyTree };
+  async function* stage(paths) {
+    if (rsync) yield* download(rsync, paths, 8 * 2 ** 30);
+    else yield undefined;
+  }
+  return { remote, list, manifest, snapshot, discover, verifyTree, stage, refresh };
 }

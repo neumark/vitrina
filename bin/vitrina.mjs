@@ -18,6 +18,7 @@ const [command, ...args] = process.argv.slice(2),
   options = { tags: [] };
 try {
   if (args.includes('--help') || command === 'help') {
+    console.log("process-incoming [--dry-run] [--config config.json] [--operator-config PATH]: publish ready batches and loose uploads, then remove verified queue payloads.");
     console.log("incoming [--apply [--activate --review DIGEST]]: scan, prepare for review, or publish one approved incoming batch.");
     console.log("Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload|index|deploy|rollback> --config config.json [--base-url URL] [--operator-config PATH for operator commands]\nmetadata: --file PATH [--message TEXT] [--title TITLE] [--summary TEXT] [--tag TAG]... [--transcript PATH] [--analyze|--no-agent] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply]. Dry run by default; --apply transfers media and stages local OKF, not remote metadata.\nindex: [--out dist/data] [--dry-run]. Inventories physical storage and builds local release assets only.\ndeploy: [--out dist] [--app-path /vitrina/] [--apply] [--activate]. Dry run by default; --apply stages immutable assets, and --apply --activate also switches the live entry point last.\nrollback: --app-id HEX24 [--apply]. Verifies a retained release before explicitly switching the live entry back.\nOperator commands read ignored .vitrina/operator.json when present, or an explicit --operator-config file. Review metadata before publishing; --transcript does not transcribe video.");
     console.log("index --committed-okf: read from the committed library tree and record the commit, tree and scan time in SQLite.\nprepare-viewer --config config.json --out NEW_DIR: stage the checksum-pinned viewer archive without compiling.");
@@ -61,7 +62,14 @@ try {
       throw new Error("Invalid arguments");
     options[args[i].slice(2)] = args[++i];
   }
-  if (command === 'incoming') {
+  if (command === 'process-incoming') {
+    if (Object.keys(options).some(key => !['config', 'operator-config', 'dry-run', 'tags'].includes(key)) || options.tags.length)
+      throw new Error('Unsupported process-incoming option');
+    const result = await processIncoming({ configPath: options.config, operatorConfig: options['operator-config'],
+      automatic: true, apply: !options['dry-run'] });
+    console.log(JSON.stringify(result, null, 2));
+    if (result.results?.some(job => job.state === 'failed')) process.exitCode = 1;
+  } else if (command === 'incoming') {
     if (Object.keys(options).some(key=>!['config','operator-config','apply','activate','review','dry-run','tags'].includes(key)) ||
         options.tags.length || (options.apply && options['dry-run'])) throw new Error('Unsupported incoming option');
     const result = await processIncoming({configPath:options.config,operatorConfig:options['operator-config'],

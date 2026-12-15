@@ -74,6 +74,8 @@ export async function webdavTransport(storage, instance) {
     },
     writeImmutable: (path, source) => publish(path, source, false),
     writeMutable: (path, bytes) => publish(path, bytes, true),
-    removeOwned: path => send('DELETE', path, [204, 404]),
+    removeOwned: (path, etag) => send('DELETE', path, [204, 404], {
+      headers: etag?.startsWith('"') ? { 'If-Match': etag } : {},
+    }),
   };
 }

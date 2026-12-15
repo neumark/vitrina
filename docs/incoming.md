@@ -73,7 +73,50 @@ model and never downloads one. Missing tools, unsafe payloads or collisions
 require operator attention. Review the conversion, especially color, orientation,
 audio, subtitles and frame rate, before approving a derivative.
 
-Example crontab on the operator host, with Node and media tools on `PATH`:
+## Automatic publication
+
+From the instance checkout, with a prepared viewer in `dist/`, a clean Git
+index and committed `library/`, run:
+
+```sh
+vitrina process-incoming --dry-run
+vitrina process-incoming
+```
+
+The first command lists ready browser batches, loose files, partial batches
+and unmanaged entries. The second **publishes live**. It downloads the inputs,
+converts media, adds `.md` sidecars and folder links, commits them locally,
+rebuilds SQLite and activates the release. Push the Git commits separately.
+Run only one publisher at a time. Use this workflow for trusted contributions
+that don't need individual review.
+
+For rsync, configure `operator.storage` in `config.json`, for example
+`{"type":"rsync","remote":"storagebox:my-library","sshPort":23}`. Use an
+SSH alias with noninteractive key access. With a WebDAV storage override in
+`.vitrina/operator.json`, both transports must point at the same library:
+rsync lists the tree and downloads selected files, while WebDAV verifies
+the inputs, inventories the library, publishes and removes queue files.
+Without an override, rsync and SSH handle both directions.
+
+Loose uploads retain the hierarchy below each `incoming/` directory:
+`/Trips/incoming/Day 1/film.MOV` becomes `/Trips/Day 1/film.mp4`,
+`/incoming/photo.HEIC` becomes `/photo.jpg`, and `/Trips/incoming/a.pdf`
+becomes `/Trips/a.pdf`. Instance destination restrictions still apply.
+Use a `.uploading` suffix until the transfer is complete, then rename it.
+Loose files form one batch; UUID browser batches require `ready.json`.
+Conflicts stop processing without overwriting existing media.
+
+After release verification, the worker checks the archived original,
+published media and queued bytes before removing each input. Browser
+manifests and status files remain. Local originals and receipts stay in
+`.vitrina/incoming/`. Retry interrupted runs with the same command and
+checkout. Reconcile any reported changes before retrying.
+
+## Review before publication
+
+For browser batches only, the original `incoming` command keeps manual
+review and retains remote originals. Example crontab on the operator host,
+with Node and media tools on `PATH`:
 
 ```cron
 */15 * * * * cd /path/to/instance && umask 077 && ./node_modules/.bin/vitrina incoming --apply
@@ -98,7 +141,7 @@ Do not run other release writers concurrently. A single-host lock prevents
 overlapping incoming runs. A stale `.vitrina/incoming/lock` after a hard crash
 requires verifying no process is active before removing the empty lock directory.
 
-## Recovery
+### Recovery for reviewed batches
 
 Retry an interrupted approval with the same digest and staging directory.
 The receipt binds input hashes, outputs, notes, config, Git and release bases.

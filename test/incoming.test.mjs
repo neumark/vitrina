@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { validateBatch, children, boundedText } from '../src/incoming.mjs';
 import { processIncoming } from '../src/process-incoming.mjs';
@@ -226,8 +227,76 @@ test(
     for (const name of ['tone.wav', 'a.jpg', 'a.mp4'])
       assert.ok(names.includes('/Trip/Spring 100%/' + name + '.md'));
     assert.ok(names.includes('/Trip/index.md'));
+    await buildInstallation({ configPath: join(root, 'config.json'), out: join(root, 'dist') });
+    const published = (await run({ automatic: true })).results[0];
+    assert.equal(published.state, 'published', published.error);
+    for (const [source, output] of [['a.mov', 'a.mp4'], ['a.heic', 'a.jpg']]) {
+      await assert.rejects(readFile(join(batch, 'files/Spring 100%', source + '.bin')), { code: 'ENOENT' });
+      const path = join(root, 'storage/Trip/Spring 100%', output);
+      assert.ok((await readFile(path)).length);
+      assert.match(await readFile(path + '.md', 'utf8'), /resource:/);
+    }
   },
 );
+
+test('process-incoming publishes loose and browser files once and leaves partials alone', async (t) => {
+  const { root, storage, configPath, git, file } = await fixture(t);
+  await buildInstallation({ configPath, out: join(root, 'dist') });
+  await mkdir(join(storage, 'incoming/Folder'), { recursive: true });
+  const loose = join(storage, 'incoming/Folder/music.wav');
+  await writeFile(loose, bytes);
+  await writeFile(loose + '.uploading', 'partial');
+  const cli = (...args) => JSON.parse(execFileSync(process.execPath, [
+    fileURLToPath(new URL('../bin/vitrina.mjs', import.meta.url)), 'process-incoming', ...args,
+  ], { cwd: root, encoding: 'utf8' }));
+  assert.equal(cli('--dry-run').loose[0].path, 'Folder/music.wav');
+  assert.equal(git('rev-list', '--count', 'HEAD'), '1');
+  assert.deepEqual(cli().results.map(job => job.state), ['published', 'published']);
+  for (const input of [loose, file]) await assert.rejects(readFile(input), { code: 'ENOENT' });
+  assert.equal(await readFile(loose + '.uploading', 'utf8'), 'partial');
+  for (const path of ['Folder/music.wav', 'Trip/Spring 100%/tone.wav']) {
+    assert.deepEqual(await readFile(join(storage, path)), bytes);
+    assert.deepEqual(await readFile(join(storage, path + '.md')), await readFile(join(root, 'library', path + '.md')));
+  }
+  cli();
+  assert.equal(git('rev-list', '--count', 'HEAD'), '3');
+});
+
+test('real rsync processes loose uploads through a disposable SSH stand-in',
+  { skip: !process.env.VITRINA_RSYNC_TEST }, async t => {
+    const { root, storage, configPath, batch } = await fixture(t);
+    await rm(batch, { recursive: true });
+    const name = "Summer's day 100%.wav";
+    await writeFile(join(storage, 'Trip/incoming', name), bytes);
+    await writeFile(configPath, JSON.stringify({ ...base, operator: {
+      storage: { type: 'rsync', remote: 'fixture:storage', sshPort: 23 },
+    } }));
+    await buildInstallation({ configPath, out: join(root, 'dist') });
+    await writeFile(join(root, 'ssh'), `#!/bin/sh
+while [ "$#" -gt 0 ] && [ "$1" != fixture ]; do shift; done
+shift || exit 1
+exec sh -c "$*"
+`, { mode: 0o700 });
+    execFileSync(process.execPath, [
+      fileURLToPath(new URL('../bin/vitrina.mjs', import.meta.url)), 'process-incoming',
+    ], { cwd: root, env: { ...process.env, PATH: root + ':' + process.env.PATH } });
+    assert.deepEqual(await readFile(join(storage, 'Trip', name)), bytes);
+    assert.deepEqual(await readdir(join(storage, 'Trip/incoming')), []);
+    assert.match(await readFile(join(storage, 'Trip', name + '.md'), 'utf8'), /resource:/);
+  });
+
+test('automatic cleanup refuses a replaced input after activation', async (t) => {
+  const { root, configPath, file, run } = await fixture(t);
+  await buildInstallation({ configPath, out: join(root, 'dist') });
+  const result = await run({ automatic: true, checkpoint: async stage => {
+    if (stage === 'activation') await writeFile(file, 'changed');
+  } });
+  assert.match(result.results[0].error, /Payload changed/);
+  assert.equal(await readFile(file, 'utf8'), 'changed');
+  await writeFile(file, bytes);
+  assert.equal((await run({ automatic: true })).results[0].state, 'published');
+  await assert.rejects(readFile(file), { code: 'ENOENT' });
+});
 
 test('processing pauses on collisions or invalid local transcription policy', async (t) => {
   const { root, run, batch, manifest } = await fixture(t);

@@ -162,7 +162,7 @@ The home page shows one collection at a time in a lit display case, then a shelf
 
 ## Browser contributions
 
-See [the incoming runbook](docs/incoming.md) for migration, hosting checks, opt-in, cron processing, and recovery. The **Add files** control appears only in unfiltered physical directory views. Pending files are visible there before they are searchable.
+From a prepared instance, run `vitrina process-incoming --dry-run` to list uploads, then `vitrina process-incoming` to convert, commit OKF, rebuild SQLite, publish and clean up verified inputs. See [the incoming runbook](docs/incoming.md#automatic-publication) for rsync setup, the separate review workflow and recovery. The **Add files** control appears only in unfiltered physical directory views. Pending files are visible there before they are searchable.
 
 ## Formats and checks
 

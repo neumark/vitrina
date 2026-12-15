@@ -142,7 +142,9 @@ export async function planDeploy(configPath = 'config.json', distPath = 'dist', 
 
 function run(command, args) {
   return new Promise((ok, no) => {
-    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], shell: false, timeout: 120000 });
+    // Remote paths below are already shell-quoted, including for rsync >= 3.2.4.
+    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], shell: false, timeout: 120000,
+      env: { ...process.env, RSYNC_OLD_ARGS: '1' } });
     let stderr = '';
     child.stdout.on('data', () => {});
     child.stderr.on('data', chunk => { stderr += chunk; });
@@ -198,7 +200,7 @@ export function deployTransport(storage, instance) {
       try {
         const dest = join(work, 'asset');
         try { await run('rsync', ['-rt', '-e', ssh, '--', remote(path), dest]); }
-        catch (error) { if (/failed \(23\):.*(?:link_stat|change_dir).*No such file or directory/s.test(error.message)) return null; throw error; }
+        catch (error) { if (/failed \(23\):.*(?:link_stat|change_dir|\(l\)stat).*No such file or directory/s.test(error.message)) return null; throw error; }
         return await readFile(dest);
       } finally { await rm(work, { recursive: true, force: true }); }
     },
@@ -217,7 +219,7 @@ export function deployTransport(storage, instance) {
       try {
         const file = join(work, 'index.html');
         await writeFile(file, bytes);
-        await run('rsync', ['-rlt', '-e', ssh, '--', file, remote(path)]);
+        await run('rsync', ['-rltI', '-e', ssh, '--', file, remote(path)]);
       } finally { await rm(work, { recursive: true, force: true }); }
     },
     async removeOwned(path) {
