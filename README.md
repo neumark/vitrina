@@ -2,7 +2,7 @@
 
 A static media library for Hetzner Storage Box. Commit OKF Markdown in Git and publish a SQLite index for browsing and search. [Browser uploads](docs/incoming.md) go to a collection’s `incoming/` queue for offline processing.
 
-**Upgrading from 0.3.0?** Use the 0.4.0 CLI and viewer together, and migrate any Google Sheet or Doc sources to committed Markdown first; see [Migrate and enable](docs/incoming.md#migrate-and-enable).
+**Upgrading?** See [Upgrade an instance](docs/setup.md#upgrade-an-instance). From 0.3.0, migrate any Google Sheet or Doc sources to committed Markdown first; see [Migrate and enable](docs/incoming.md#migrate-and-enable).
 
 ## Quickstart: install on Hetzner Storage Box
 

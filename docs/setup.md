@@ -50,6 +50,20 @@ The [quickstart](../README.md#quickstart-install-on-hetzner-storage-box) uses th
 4. `npm run deploy -- --activate` previews activation. Review its destinations before adding `--apply --review DIGEST`, using the returned `review` digest. Use `vitrina adopt --directory PATH` for read-only inspection of an existing instance.
 5. To change the viewer pin or refresh staged public configuration, prepare a new staging directory. Activation preserves the previous app and catalog for rollback.
 
+## Upgrade an instance
+
+Commit any `library/`, `package.json`, `package-lock.json` and `viewer-release.json` changes first. From the instance directory, run the new release's own CLI:
+
+```sh
+npx @neumark/vitrina@latest upgrade
+```
+
+Once the instance has a version that includes this command, `npx --no-install vitrina upgrade` also works. Use `--to X.Y.Z` for an exact version or `--dry-run` to see the planned change without writing.
+
+The command installs the exact package, prepares the viewer and index in a new staging directory, and prints the deployment preview. It **does not upload or activate anything**. Instances with `viewer-release.json` get the new pinned archive, using the checksum shipped in the npm package; others get a viewer built from the package. If a step fails, the previous package files are restored and `dist/` is left as it was. After success, the earlier `dist/` is kept in `.vitrina/previous-dist`.
+
+Review the `deployment` destinations, then run the command shown in `next` to go live. Commit the files listed in `commit`. If the instance uses the packaged agent skills, run `npx --no-install vitrina install-skills` to update them. Rollback restores the previous site, not the installed package.
+
 ## Troubleshooting
 
 - **HTTP 401/403:** check subaccount access and credentials with the operator; do not retry indefinitely.

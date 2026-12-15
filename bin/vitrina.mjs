@@ -12,6 +12,7 @@ import { prepareViewer } from '../src/viewer-release.mjs';
 import { installSkills } from '../src/install-skills.mjs';
 import { inspectInstance, scaffoldInstance, refreshInstance } from '../src/instance.mjs';
 import { readFile } from 'node:fs/promises';
+import { upgradeInstance } from '../src/upgrade.mjs';
 import { launchAdmin } from '../src/admin-server.mjs';
 const [command, ...args] = process.argv.slice(2),
   options = { tags: [] };
@@ -22,6 +23,7 @@ try {
     console.log("index --committed-okf: read from the committed library tree and record the commit, tree and scan time in SQLite.\nprepare-viewer --config config.json --out NEW_DIR: stage the checksum-pinned viewer archive without compiling.");
     console.log("install-skills [--config config.json] [--dry-run]: install the packaged instance skills.");
     console.log("init --directory PATH --settings FILE [--apply]: preview or create an instance.\nadopt --directory PATH: inspect an instance without changing it.\nrefresh [--config config.json] [--out dist]: prepare a committed SQLite catalog.");
+    console.log("upgrade [--to X.Y.Z] [--config config.json] [--out dist] [--operator-config PATH] [--dry-run]: install a published release, prepare its viewer and index, and preview the deployment. Never uploads or activates.");
     console.log("install|admin [--directory PATH] [--bundle-ref COMMIT] [--base-url URL] [--origin HOST] [--read-only]: open the immediately.run wizard.");
     process.exit(0);
   }
@@ -49,6 +51,7 @@ try {
     if (
       !["--config", "--env", "--source", "--out", "--public-url", "--base-url", "--file", "--message", "--title", "--summary", "--transcript", "--proposal", "--directory", "--app-path", "--operator-config", "--app-id",
         ...(command === 'init' ? ['--settings', '--package'] : []),
+        ...(command === 'upgrade' ? ['--to', '--package'] : []),
         ...(['install', 'admin'].includes(command) ? ['--bundle-ref', '--package', '--origin'] : []),
         ...(['deploy', 'rollback', 'incoming'].includes(command) ? ['--review'] : [])].includes(
         args[i],
@@ -65,7 +68,7 @@ try {
       apply:options.apply,activate:options.activate,review:options.review});
     console.log(JSON.stringify(result));
     if (result.results?.some(job=>job.state==='failed')) process.exitCode=1;
-  } else if (!["check", "doctor", "snapshot", "bake", "build", "prepare-viewer", "install-skills", "init", "adopt", "refresh", "install", "admin", "metadata", "upload", "index", "deploy", "rollback"].includes(command)) {
+  } else if (!["check", "doctor", "snapshot", "bake", "build", "prepare-viewer", "install-skills", "init", "adopt", "refresh", "upgrade", "install", "admin", "metadata", "upload", "index", "deploy", "rollback"].includes(command)) {
     console.log(
       "Usage: vitrina <check|doctor|snapshot|bake|build|metadata|upload|index|deploy|rollback> --config config.json\nmetadata: --file PATH [--message TEXT] [--tag TAG]... [--transcript PATH] [--out PATH]\nupload: --proposal PATH --directory /collection/path [--apply] (media and local OKF staging)\nindex: [--out dist/data] [--dry-run] (local release)\ndeploy: [--out dist] [--app-path /vitrina/] [--apply] [--activate] (stage immutable assets; activation requires explicit flags)\nrollback: --app-id HEX24 [--apply] (verified previous entry)",
     );
@@ -93,6 +96,14 @@ try {
     if (Object.keys(options).some(key => !['config', 'out', 'tags'].includes(key)) || options.tags.length)
       throw new Error('refresh accepts only --config and --out');
     console.log(JSON.stringify({ ok: true, ...(await refreshInstance(process.cwd(), { configPath: options.config, out: options.out })) }));
+  } else if (command === 'upgrade') {
+    if (Object.keys(options).some(key => !['config', 'out', 'operator-config', 'to', 'package', 'dry-run', 'tags'].includes(key)) || options.tags.length || (options.to && options.package))
+      throw new Error('upgrade accepts only --to or --package, --config, --out, --operator-config and --dry-run');
+    console.log(JSON.stringify({ ok: true, ...(await upgradeInstance({
+      configPath: options.config, out: options.out, operatorConfig: options['operator-config'],
+      to: options.to, packageArchive: options.package, dryRun: Boolean(options['dry-run']),
+      progress: message => console.error(message + '…'),
+    })) }));
   } else if (command === 'install-skills') {
     if (Object.keys(options).some(key => !['config', 'dry-run', 'tags'].includes(key)) || options.tags.length)
       throw new Error('install-skills accepts only --config and --dry-run');

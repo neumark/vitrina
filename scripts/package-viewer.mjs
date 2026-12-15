@@ -1,4 +1,5 @@
 // Build the archive attached to a Vitrina GitHub Release ([VIT-42](../tickets/VIT-42.md)).
+// --record also writes its pin to src/viewer-pin.json, which `vitrina upgrade` ships ([VIT-66](../tickets/VIT-66.md)).
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile, mkdtemp, copyFile, rm } from 'node:fs/promises';
@@ -8,7 +9,10 @@ import { buildInstallation } from '../src/build.mjs';
 import { viewerArchiveFiles } from '../src/viewer-assets.mjs';
 import pkg from '../package.json' with { type: 'json' };
 
-const output = resolve(process.argv[2] || 'vitrina-viewer.zip');
+const args = process.argv.slice(2), record = args[0] === '--record';
+if (record) args.shift();
+if (args.length > 1 || args[0]?.startsWith('--')) throw new Error('Usage: package-viewer.mjs [--record] [PATH/vitrina-viewer.zip]');
+const output = resolve(args[0] || 'vitrina-viewer.zip');
 if (basename(output) !== 'vitrina-viewer.zip') throw new Error('Expected release archive filename vitrina-viewer.zip');
 const work = await mkdtemp(join(tmpdir(), 'vitrina-viewer-pack-'));
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -23,7 +27,9 @@ try {
   const archive = join(work, 'vitrina-viewer.zip');
   execFileSync('zip', ['-q', '-X', archive, 'viewer-manifest.json', ...viewerArchiveFiles], { cwd: build });
   await copyFile(archive, output, (await import('node:fs')).constants.COPYFILE_EXCL);
-  console.log(JSON.stringify({ tag, sha256: sha256(await readFile(output)) }));
+  const pin = { tag, sha256: sha256(await readFile(output)) };
+  if (record) await writeFile(new URL('../src/viewer-pin.json', import.meta.url), JSON.stringify(pin, null, 2) + '\n');
+  console.log(JSON.stringify(pin));
 } finally {
   await rm(work, { recursive: true, force: true });
 }
