@@ -6,7 +6,8 @@ import { extname, join, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { chromium } from 'playwright';
-import { adminLaunchURL, startAdminServer } from '../src/admin-server.mjs';
+import { startAdminServer } from '../src/admin-server.mjs';
+import { launchSecret } from './admin-companion-fixture.mjs';
 
 const [revision, adopted, baseURL] = process.argv.slice(2).filter(arg => !arg.startsWith('--'));
 if (!/^[a-f0-9]{40}$/.test(revision || ''))
@@ -94,7 +95,7 @@ try {
       localPosts++;
     }
   });
-  const url = new URL(adminLaunchURL(session));
+  const url = new URL(session.launchUrl);
   if (foreignMount) url.pathname = url.pathname.replace(/\/bundle\/admin\/$/, '/');
   await page.goto(url.href, { waitUntil: 'domcontentloaded' });
   const wizard = page.frameLocator('iframe[title="Verified local companion stage"]')
@@ -128,7 +129,7 @@ try {
       throw new Error(alert || 'Production did not open the Vitrina stage. Check GitHub access and the deployed host revision.');
     }
     assert.equal(new URL(page.url()).hash, '');
-    assert.doesNotMatch(await wizard.locator('body').innerText(), new RegExp(session.secret));
+    assert.doesNotMatch(await wizard.locator('body').innerText(), new RegExp(launchSecret(session.launchUrl)));
     if (adopted && baseURL) {
       await wizard.getByRole('button', { name: 'Check read access' }).click();
       const read = wizard.getByText('"readAccess": true', { exact: false });
@@ -148,7 +149,7 @@ try {
       const error = wizard.getByRole('alert');
       await installed.or(error).waitFor({ timeout: hostBuild ? 25_000 : 100_000 }).catch(async () => {
         const content = await wizard.locator('body').innerText({ timeout: 1000 }).catch(() => '');
-        throw new Error(`Synthetic installation did not finish (${localPosts} local POSTs).\n${content.replaceAll(session.secret, '[launch secret]')}`);
+        throw new Error(`Synthetic installation did not finish (${localPosts} local POSTs).\n${content.replaceAll(launchSecret(session.launchUrl), '[launch secret]')}`);
       });
       if (await error.count()) throw new Error(await error.innerText());
       assert.equal((await stat(join(directory, '.env'))).mode & 0o777, 0o600);

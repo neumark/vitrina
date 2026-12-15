@@ -53,14 +53,13 @@
     "test:browser": "npm run build && node scripts/browser-check.mjs && node scripts/release-browser-check.mjs && node scripts/incoming-browser-check.mjs && node scripts/admin-browser-check.mjs"
   },
   "dependencies": {
+    "@immediately-run/cli": "0.22.0",
     "@noble/hashes": "^2.0.1",
     "@sqlite.org/sqlite-wasm": "3.55.0-build1",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "dotenv": "16.3.1",
     "esbuild": "0.28.2",
-    "jose": "6.3.1",
-    "jsonc-parser": "3.3.1",
     "linkedom": "0.18.15",
     "marked": "13.0.3",
     "react": "19.3.1",
