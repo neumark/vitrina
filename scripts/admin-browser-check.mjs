@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { startAdminServer } from '../src/admin-server.mjs';
-import { connectFixture } from './admin-companion-fixture.mjs';
+import { connectFixture, launchSecret } from './admin-companion-fixture.mjs';
+import { COMPANION_ROUTE } from '@immediately-run/cli/companion';
 
 const root = await mkdtemp(join(tmpdir(), 'vitrina-wizard-test-'));
 const instance = join(root, 'instance');
@@ -72,7 +73,9 @@ try {
   });
   await new Promise(resolve => host.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${host.address().port}`;
-  const refused = await companion.raw(await companion.seal('describe'), { Origin: 'https://unrelated.example' });
+  const refused = await fetch(node.origin + COMPANION_ROUTE, {
+    method: 'POST', headers: { Origin: 'https://unrelated.example', 'Content-Type': 'application/jose' }, body: 'x',
+  });
   assert.equal(refused.status, 403);
   browser = await chromium.launch();
   const page = await browser.newPage();
@@ -102,7 +105,7 @@ try {
     installation.confirm(true);
     await page.getByRole('heading', { name: 'Synthetic wizard library' }).waitFor();
     assert.ok(await stat(join(instance, 'package-lock.json')));
-    assert.doesNotMatch(await page.locator('body').innerText(), new RegExp(node.secret));
+    assert.doesNotMatch(await page.locator('body').innerText(), new RegExp(launchSecret(node.launchUrl)));
 
     const storage = join(root, 'storage');
     await mkdir(storage);

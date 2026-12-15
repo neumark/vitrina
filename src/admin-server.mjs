@@ -1,12 +1,12 @@
 // Instance-scoped loopback endpoint for the immediately.run host ([VIT-45](../tickets/VIT-45.md)).
-import { randomBytes } from 'node:crypto';
+// The protocol (wire, bounds, lifetimes, launch link) is @immediately-run/cli/companion's;
+// this module supplies Vitrina's methods and its preview-then-confirm rules.
 import { resolve, join } from 'node:path';
-import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
-import { createInterface } from 'node:readline/promises';
-import Ajv from 'ajv';
+import {
+  CompanionRefusal, confirmInTerminal, createApprovalStore, createCompanion, openInBrowser,
+} from '@immediately-run/cli/companion';
 import { companionDescriptor } from '../admin/src/companion-contract.mjs';
-import { CompanionRefusal, listenCompanion } from './companion-server.mjs';
 import { inspectInstance, scaffoldInstance, refreshInstance } from './instance.mjs';
 import { ChangedReleaseReview, deploy, rollback } from './deploy.mjs';
 import { readInstallation } from './node-tools.mjs';
@@ -17,9 +17,6 @@ import pkg from '../package.json' with { type: 'json' };
 
 const expires = 5 * 60_000;
 const revisionPattern = /^[a-f0-9]{40}$/;
-const ajv = new Ajv();
-const validators = new Map(companionDescriptor.methods.map(({ method, paramsSchema, resultSchema }) =>
-  [method, { params: ajv.compile(paramsSchema), result: ajv.compile(resultSchema) }]));
 const bundlePath = '/admin/';
 const repository = 'neumark/vitrina';
 const productionHost = 'https://immediately.run';
@@ -49,17 +46,14 @@ export async function startAdminServer({
   const launchHost = host.replace(/\/$/, '');
   if (launchHost !== productionHost && launchHost !== localHost) throw new Error('Use https://immediately.run or https://local.immediately.run');
   const root = resolve(directory), configPath = join(root, 'config.json'), dist = join(root, 'dist');
-  let proposal, currentMode = mode;
+  let currentMode = mode;
+  const approvals = createApprovalStore({ ttlMs: expires });
   const review = (operation, input, { review: digest, target, ...plan }) => {
-    const approval = randomBytes(24).toString('base64url');
-    proposal = { operation, input, plan, digest, target, approval, until: performance.now() + expires };
+    const approval = approvals.propose(operation, { input, plan, digest, target, until: performance.now() + expires });
     return { approval, plan };
   };
   const consume = async (operation, approval, signal) => {
-    if (proposal?.operation !== operation || proposal.approval !== approval || proposal.until < performance.now())
-      throw new CompanionRefusal('forbidden', 'Preview is missing or expired; review the plan again');
-    const selected = proposal;
-    proposal = undefined;
+    const selected = approvals.consume(operation, approval);
     const confirmed = await confirmEffect({
       operation, ...selected.plan, target: selected.target, digest: selected.digest,
       ...(operation === 'install' ? { config: selected.input.config, packageVersion: pkg.version } : {}),
@@ -96,7 +90,7 @@ export async function startAdminServer({
         inventoryScannedAt: result.inventoryScannedAt, dirtyOKF: result.dirtyOKF };
     }
     if (action === 'refresh') {
-      proposal = undefined;
+      approvals.clear();
       return refreshInstance(root);
     }
     if (action === 'index-status') {
@@ -127,25 +121,22 @@ export async function startAdminServer({
   }
 
   const methods = companionDescriptor.methods.filter(({ method }) => !readOnly || readMethods.has(method));
-  const session = await listenCompanion({
-    stage: { provider: 'github', repository, commit: revision, bundlePath },
+  const handle = async (params, { method, signal }) => {
+    try {
+      return await operation(method.slice('vitrina.'.length), params, signal);
+    } catch (error) {
+      if (error instanceof ChangedReleaseReview)
+        throw new CompanionRefusal('conflict', 'The release plan changed; review it again');
+      throw error;
+    }
+  };
+  return createCompanion({
     descriptor: { schemaVersion: 1, methods },
-    mediator: launchHost === localHost ? 'https://sandbox.local.immediately.run' : undefined,
-    validateParams: (method, params) => validators.get(method).params(params),
-    async invoke(method, params, signal) {
-      try {
-        const data = await operation(method.slice('vitrina.'.length), params, signal);
-        if (!validators.get(method).result(data)) throw new Error('Vitrina returned an invalid result');
-        return data;
-      } catch (error) {
-        if (error instanceof ChangedReleaseReview)
-          throw new CompanionRefusal('conflict', 'The release plan changed; review it again');
-        throw error;
-      }
-    },
-    onClose: () => { proposal = undefined; },
+    handlers: Object.fromEntries(methods.map(({ method }) => [method, handle])),
+    stage: { repository, commit: revision, bundlePath },
+    host: launchHost,
+    onClose: () => approvals.clear(),
   });
-  return { ...session, host: launchHost };
 }
 
 export async function resolveAdminRevision(version, fetcher = fetch) {
@@ -158,38 +149,12 @@ export async function resolveAdminRevision(version, fetcher = fetch) {
   return release.gitHead;
 }
 
-export function adminLaunchURL({ stage, origin, launchId, secret, host = productionHost }) {
-  const locator = new URLSearchParams({ 'ir-companion': JSON.stringify({ version: 1, origin, launchId, secret }) });
-  return `${host}/present/github/${stage.repository}/${stage.commit}/bundle${stage.bundlePath}#${locator}`;
-}
-
-async function confirmInTerminal(effect, signal) {
-  if (!process.stdin.isTTY || !process.stdout.isTTY || signal.aborted) return false;
-  const prompt = createInterface({ input: process.stdin, output: process.stdout });
-  const details = JSON.stringify(effect, null, 2).replace(/[\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g,
-    char => '\\u' + char.charCodeAt(0).toString(16));
-  try {
-    console.log(`\nVitrina effect awaiting approval:\n${details}`);
-    const answer = await prompt.question(`Type ${effect.operation} to approve, or press Enter to decline: `, {
-      signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
-    });
-    return answer === effect.operation;
-  } catch {
-    return false;
-  } finally {
-    prompt.close();
-  }
-}
-
 export async function launchAdmin(options) {
   const revision = options.revision || await resolveAdminRevision(pkg.version);
   if (!revisionPattern.test(revision)) throw new Error('Use an exact Git commit for --bundle-ref');
-  const session = await startAdminServer({ ...options, revision, confirmEffect: confirmInTerminal });
-  const url = adminLaunchURL(session);
-  console.log(`Open the Vitrina admin wizard (keep this launch link private):\n${url}\nKeep this process running. Press Ctrl-C to disconnect.`);
-  const command = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'rundll32' : 'xdg-open';
-  const args = process.platform === 'win32' ? ['url.dll,FileProtocolHandler', url] : [url];
-  const opener = spawn(command, args, { stdio: 'ignore' });
-  opener.on('error', () => { /* The operator can open the printed URL. */ });
-  opener.unref();
+  const session = await startAdminServer({
+    ...options, revision, confirmEffect: (effect, signal) => confirmInTerminal(effect.operation, effect, signal),
+  });
+  console.log(`Open the Vitrina admin wizard (keep this launch link private):\n${session.launchUrl}\nKeep this process running. Press Ctrl-C to disconnect.`);
+  openInBrowser(session.launchUrl);
 }
