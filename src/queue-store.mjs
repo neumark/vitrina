@@ -3,19 +3,19 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { lstat, readdir, rename, rm, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { lstat, readdir, rename, rm, rmdir, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { fileURL, key } from './core.mjs';
 import { storageFetch } from './webdav.mjs';
 import { deployTransport } from './deploy.mjs';
 import { batchId, boundedText, children, formats, maxManifest, validPath } from './incoming.mjs';
-import { rsyncList, rsyncRoot } from './indexer.mjs';
+import { rsyncConnection, listConnection } from './indexer.mjs';
 import { excluded } from './sources.mjs';
 
 // A literal file list keeps contributor filenames out of the remote shell.
-async function* download(storage, paths, limit) {
+async function* download(connection, paths, limit) {
   const dir = await mkdtemp(join(tmpdir(), 'vitrina-incoming-'));
   try {
     const list = join(dir, 'paths'), dest = join(dir, 'data');
@@ -23,8 +23,7 @@ async function* download(storage, paths, limit) {
     await writeFile(list, paths.map(path => key(path).slice(1)).join('\n') + '\n');
     await promisify(execFile)('rsync', [
       '-t', '--files-from=' + list, '--max-size=' + limit, '-e',
-      `ssh -o BatchMode=yes -o ConnectTimeout=8 -p ${storage.sshPort}`,
-      '--', rsyncRoot(storage.remote), dest + '/',
+      connection.ssh, '--', connection.source, dest + '/',
     ], { timeout: 1800000 });
     for (const path of paths) {
       const file = join(dest, path);
@@ -39,12 +38,12 @@ async function* download(storage, paths, limit) {
 export async function queueStore(config, root, source) {
   const storage = { ...config.operator?.storage };
   if (!['local', 'webdav', 'rsync'].includes(storage.type)) throw new Error('Missing incoming storage');
-  const rsync = storage.type === 'rsync' ? storage : source;
+  const rsync = storage.type === 'rsync' ? rsyncConnection(storage) : source;
   let directory;
   async function refresh() {
     if (!rsync) return;
     directory = new Map();
-    for (const path of await rsyncList(rsync.remote, rsync.sshPort, true)) {
+    for (const path of await listConnection(rsync, true)) {
       const split = path.lastIndexOf('/', path.length - 2) + 1;
       const parent = path.slice(0, split);
       if (!directory.has(parent)) directory.set(parent, []);
@@ -85,19 +84,52 @@ export async function queueStore(config, root, source) {
       })
       .sort();
   }
-  async function manifest(path) {
+  async function markerText(path) {
     if (storage.type === 'rsync') {
-      for await (const dir of download(storage, [path], maxManifest))
-        return JSON.parse(await boundedText(new Response(createReadStream(join(dir, path)))));
+      for await (const dir of download(rsync, [path], maxManifest))
+        return await boundedText(new Response(createReadStream(join(dir, path))));
     }
-    if (fetcher) return JSON.parse(await boundedText(await get(fileURL(path, storage.url))));
+    if (fetcher) return boundedText(await get(fileURL(path, storage.url)));
     const file = await local(path, false);
     if ((await lstat(file)).size > maxManifest) throw new Error('Oversized manifest');
-    return JSON.parse(await boundedText(new Response(createReadStream(file))));
+    return boundedText(new Response(createReadStream(file)));
+  }
+  const manifest = async path => JSON.parse(await markerText(path));
+  // WebDAV DELETE on a collection is recursive, even if a listing just
+  // showed it empty. Use only a filesystem/SSH rmdir for directories.
+  async function removeEmpty(path) {
+    key(path);
+    if (!path.includes('/incoming/') || path.endsWith('/incoming')) throw new Error('Unsafe queue cleanup');
+    if (storage.type === 'local') await rmdir(await local(path, true));
+    else if (rsync?.sshConfig) {
+      const quoted = "'." + path.replaceAll("'", "'\\''") + "'";
+      await promisify(execFile)('ssh', ['-F', rsync.sshConfig, 'vitrina-subvolume', 'rmdir ' + quoted],
+        { timeout: 30000 });
+    } else await remote.removeEmpty(path);
+    if (directory) {
+      directory.delete(path + '/');
+      const parent = dirname(path) + '/';
+      directory.set(parent, (directory.get(parent) ?? []).filter(name => name !== basename(path) + '/'));
+    }
+  }
+  async function prune(paths) {
+    const folders = new Set();
+    for (const path of paths) {
+      for (let folder = dirname(path); folder.includes('/incoming/'); folder = dirname(folder))
+        folders.add(folder);
+    }
+    for (const folder of [...folders].sort((a, b) => b.length - a.length)) {
+      try {
+        if (directory && !directory.get(dirname(folder) + '/')?.includes(basename(folder) + '/')) continue;
+        if (!(await list(folder + '/')).length) await removeEmpty(folder);
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
   }
   async function* stream(path, limit, headers) {
     if (storage.type === 'rsync') {
-      for await (const dir of download(storage, [path], limit)) yield* createReadStream(join(dir, path));
+      for await (const dir of download(rsync, [path], limit)) yield* createReadStream(join(dir, path));
       return;
     }
     if (!fetcher) return yield* createReadStream(await local(key(path), false));
@@ -208,5 +240,7 @@ export async function queueStore(config, root, source) {
     if (rsync) yield* download(rsync, paths, 8 * 2 ** 30);
     else yield undefined;
   }
-  return { remote, list, manifest, snapshot, discover, verifyTree, stage, refresh };
+  const canPrune = storage.type === 'local' || Boolean(rsync);
+  return { remote, list, manifest, markerText, snapshot, discover, verifyTree, stage, refresh,
+    prune: canPrune && prune, removeEmpty: canPrune && removeEmpty };
 }

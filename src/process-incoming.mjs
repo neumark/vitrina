@@ -1,14 +1,16 @@
 // One-host cron runner and restartable publication ([VIT-52](../tickets/VIT-52.md), [VIT-54](../tickets/VIT-54.md)).
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, lstat, readFile, writeFile, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, lstat, readFile, writeFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, extname } from 'node:path';
 import { readCommittedOKF } from './committed-okf.mjs';
 import { loadOperatorConfig } from './operator.mjs';
 import { atomicJSON } from './node-tools.mjs';
 import { queueStore } from './queue-store.mjs';
+import { folderBatch } from './import-folder.mjs';
 import { digestPattern, fold, validateBatch } from './incoming.mjs';
-import { convert, convertedName, fileDigest, transcribe } from './prepare-media.mjs';
+import { convert, convertedName, fileDigest, transcribe, validateConversions } from './prepare-media.mjs';
 import { concept, destination, indexEntry } from './upload.mjs';
 import { buildIndex } from './indexer.mjs';
 import { deploy, planDeploy } from './deploy.mjs';
@@ -31,6 +33,19 @@ async function privateDir(path) {
   const info = await lstat(path);
   if (!info.isDirectory() || info.isSymbolicLink() || info.mode & 0o022)
     throw new Error('Unsafe operator directory');
+}
+async function incomingPolicy(local) {
+  const file = join(local, 'incoming.json');
+  const info = await lstat(file).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (!info) return {};
+  if (!info.isFile() || info.size > 64 * 1024) throw new Error('Unsafe .vitrina/incoming.json');
+  const policy = JSON.parse(await readFile(file, 'utf8'));
+  if (!policy || typeof policy !== 'object' || Array.isArray(policy))
+    throw new Error('Expected object in .vitrina/incoming.json');
+  validateConversions(policy.conversions);
+  return policy;
 }
 function git(root, args, options = {}) {
   return execFileSync('git', args, {
@@ -81,16 +96,20 @@ async function looseBatch(work, loose, store) {
   return { parent: '/', path, id, loose: marker };
 }
 
-async function prepare({ files, job, dir, config, store, ledger, save, policy, activate }) {
+function planOutputs(files, job, config) {
   const outputs = new Set();
-  const plans = files.map((file) => {
+  return files.map((file) => {
     const path = convertedName(job.parent + file.path);
     destination(path, dirname(path), config);
     if (outputs.has(fold(path))) throw new Error('Converted output collision');
     outputs.add(fold(path));
     return { path, file };
   });
-  if (!job.loose) {
+}
+
+async function prepare({ files, job, dir, config, store, ledger, save, policy, activate }) {
+  const plans = job.plans ?? planOutputs(files, job, config);
+  if (!job.loose && !job.local) {
     await store.verifyTree(job.path, files);
     if (!ledger.prepared.length) {
       for await (const staged of store.stage(files.map(file => payload(job, file)))) {
@@ -103,13 +122,15 @@ async function prepare({ files, job, dir, config, store, ledger, save, policy, a
   for (const [i, { path, file }] of plans.entries()) {
     const original = originalPath(dir, i, file);
     const saved = ledger.prepared[i];
-    if (activate) await store.snapshot(payload(job, file), file);
+    if (job.local) {
+      if (!saved) await copyFile(join(job.local.source, file.path), original);
+    } else if (activate) await store.snapshot(payload(job, file), file);
     if ((await fileDigest(original)) !== file.sha256) throw new Error('Archived original changed');
     const target = join(dir, `media-${i}-${randomUUID()}` + extname(path));
-    const output = saved ? saved.output : await convert(original, file.path, target);
+    const output = saved ? saved.output : await convert(original, file.path, target, policy.conversions);
     const sha256 = await fileDigest(output);
     if (saved && (saved.sha256 !== sha256 || saved.path !== path)) throw new Error('Prepared output changed');
-    const transcript = join(dir, `transcript-${i}.txt`);
+    const transcript = join(dir, `transcript-${i}${policy.conversions ? '-' + sha256 : ''}.txt`);
     const needsTranscript = policy.whisper && /\.(?:mp4|wav|mp3|m4a|webm|ogg|flac)$/i.test(path);
     if (needsTranscript && (!saved || !saved.transcribed) && (await optional(transcript, null)) === null) {
       const text = await transcribe(output, join(dir, randomUUID()), policy.whisper);
@@ -169,6 +190,56 @@ function draftNotes(snapshot, outputs, config) {
   return [...edits];
 }
 
+function statusBytes(job, state, releaseId) {
+  return Buffer.from(JSON.stringify({ version: 1, batchId: job.id, state, releaseId }));
+}
+
+async function retireQueue(ctx, job, files, markerText, ledger, save) {
+  const { store, config, policy } = ctx;
+  if (!store.prune || ledger.retired) return;
+  if (ledger.policy !== fingerprint([config, policy])) throw new Error('Cleanup target changed');
+  await store.refresh();
+  await store.prune(files.map(file => payload(job, file)));
+  if (!job.loose) {
+    const entries = await store.list(job.path);
+    if (entries.some(name => !['ready.json', 'status.json'].includes(name)))
+      throw new Error('Unexpected contents in published batch; cleanup stopped');
+    const removeMarker = async (name, bytes) => {
+      const path = job.path + name;
+      const etag = await store.snapshot(path, { bytes: bytes.length, sha256: digest(bytes) });
+      await store.remote.removeOwned(path, etag);
+    };
+    if (entries.includes('status.json'))
+      await removeMarker('status.json', statusBytes(job, 'published', ledger.release));
+    // Keep the discovery marker until last. A lost response after this point
+    // leaves only an empty UUID directory, recoverable via this receipt.
+    ledger.retiring = true;
+    await save();
+    await removeMarker('ready.json', Buffer.from(markerText));
+    await ctx.checkpoint('retire');
+    await store.removeEmpty(job.path.slice(0, -1));
+  }
+  ledger.retired = true;
+  delete ledger.retiring;
+  await save();
+}
+
+async function resumeRetirement(work, store, partial, config, policy) {
+  if (!store.removeEmpty) return;
+  for (const path of [...partial]) {
+    const file = join(work, digest(path), 'receipt.json');
+    const ledger = JSON.parse(await optional(file, 'null'));
+    if (!ledger?.retiring || !ledger.published || ledger.batchId !== basename(path) ||
+        ledger.policy !== fingerprint([config, policy]) || (await store.list(path)).length) continue;
+    await store.removeEmpty(path.slice(0, -1));
+    ledger.retired = true;
+    ledger.finished = true;
+    delete ledger.retiring;
+    await atomicJSON(file, ledger);
+    partial.splice(partial.indexOf(path), 1);
+  }
+}
+
 async function processJob(ctx, job) {
   const { root, work, config, store, policy, review, activate, configPath, operatorConfig, dist, checkpoint } =
     ctx;
@@ -176,8 +247,10 @@ async function processJob(ctx, job) {
   const dir = join(work, digest(job.path));
   await privateDir(dir);
   const file = join(dir, 'receipt.json');
-  const marker = job.loose || await store.manifest(job.path + 'ready.json');
-  const files = validateBatch(marker, job.id);
+  const browser = !job.loose && !job.local;
+  const markerText = browser && await store.markerText(job.path + 'ready.json');
+  const marker = job.local?.files ?? job.loose ?? JSON.parse(markerText);
+  const files = job.local ? job.local.files : validateBatch(marker, job.id);
   const identity = fingerprint([job.path, marker]);
   const ledger = JSON.parse(await optional(file, 'null')) ?? {
     identity,
@@ -191,13 +264,24 @@ async function processJob(ctx, job) {
   if (activate && !ctx.automatic && review !== ledger.review) return { state: 'not selected' };
   const save = () => atomicJSON(file, ledger);
   const status = (state, releaseId) =>
-    !job.loose && remote.writeMutable(
-      job.path + 'status.json',
-      Buffer.from(JSON.stringify({ version: 1, batchId: job.id, state, releaseId })),
-    );
-  if (ledger.finished) return { state: 'published', releaseId: ledger.release };
+    browser && remote.writeMutable(job.path + 'status.json', statusBytes(job, state, releaseId));
+  if (ledger.finished) {
+    // Older automatic runs retained their manifests. Reviewed jobs retain
+    // their payloads and have no removal record.
+    if (!job.local && ctx.automatic && ledger.published && files.every(file =>
+      ledger.removed?.includes(payload(job, file)) || ledger.removing === payload(job, file)))
+      await retireQueue(ctx, job, files, markerText, ledger, save);
+    return { state: 'published', releaseId: ledger.release, paths: ledger.prepared.map(item => item.path) };
+  }
   if (!ledger.published) {
     if (ledger.approved && !activate) return { state: 'resume required', review: ledger.approved, receipt: file };
+    const conversions = fingerprint(policy.conversions ?? {});
+    if ((ledger.conversions ?? fingerprint({})) !== conversions) {
+      if (ledger.approved) throw new Error('Approved conversion policy changed; restore it to resume');
+      ledger.prepared = [];
+      delete ledger.review;
+    }
+    ledger.conversions = conversions;
     await save();
     await status('processing');
     const outputs = await prepare({ ...ctx, files, job, dir, ledger, save });
@@ -300,14 +384,18 @@ async function processJob(ctx, job) {
     await save();
   }
   // The reviewed worker retains payloads. Automatic processing keeps the local archive.
-  if (ctx.automatic) {
+  if (ctx.automatic && !job.local) {
     if (ledger.policy !== fingerprint([config, policy])) throw new Error('Cleanup target changed');
     await store.refresh();
     for (const [i, input] of files.entries()) {
       const path = payload(job, input);
       if (ledger.removed?.includes(path)) continue;
       const folder = dirname(path) + '/';
-      if (ledger.removing === path && !(await store.list(folder)).includes(basename(path))) continue;
+      if (ledger.removing === path && !(await store.list(folder)).includes(basename(path))) {
+        (ledger.removed ??= []).push(path);
+        await save();
+        continue;
+      }
       if (await fileDigest(originalPath(dir, i, input)) !== input.sha256) throw new Error('Archived original changed');
       await store.snapshot(ledger.prepared[i].path, ledger.prepared[i]);
       ledger.removing = path;
@@ -320,9 +408,49 @@ async function processJob(ctx, job) {
   }
   await status('published', ledger.release);
   await checkpoint('cleanup');
+  if (ctx.automatic && !job.local) await retireQueue(ctx, job, files, markerText, ledger, save);
   ledger.finished = true;
   await save();
   return { state: 'published', releaseId: ledger.release, paths: ledger.prepared.map(item => item.path) };
+}
+
+// The subaccount is already jailed to the library. Don't append the parent
+// account's remote path or offer its SSH identities to the subaccount.
+async function withQueueSource(root, storage, base, run) {
+  const identity = join(root, 'storagebox-subvolume-key');
+  const info = await lstat(identity).catch(error => {
+    if (error.code === 'ENOENT') throw new Error('Missing storagebox-subvolume-key beside config.json; refusing parent SSH access');
+    throw error;
+  });
+  if (!info.isFile() || /[\r\n]|\$\{/.test(identity)) throw new Error('Unsafe Storage Box identity file');
+  const { hostname, pathname } = new URL(storage.url);
+  const account = /^(u\d+-sub\d+)\.your-storagebox\.de$/.exec(hostname);
+  if (!account || pathname !== '/') throw new Error('Subvolume key requires a Storage Box subaccount root');
+
+  // Keep the account out of argv and let OpenSSH read the private key directly.
+  const dir = await mkdtemp(join(tmpdir(), 'vitrina-ssh-'));
+  try {
+    const file = join(dir, 'config');
+    const path = identity.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%');
+    await writeFile(file, `Host vitrina-subvolume
+  HostName ${hostname}
+  User ${account[1]}
+  Port ${base.sshPort}
+  IdentityFile "${path}"
+  IdentitiesOnly yes
+  IdentityAgent none
+  PreferredAuthentications publickey
+  BatchMode yes
+  ConnectTimeout 8
+`, { mode: 0o600 });
+    return await run({
+      source: 'vitrina-subvolume:',
+      ssh: `ssh -F "${file.replaceAll('"', '""')}"`,
+      sshConfig: file,
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 export async function processIncoming({
@@ -332,30 +460,64 @@ export async function processIncoming({
   activate = false,
   review,
   automatic = false,
+  importFolder,
   checkpoint = async () => {},
 } = {}) {
   if (automatic) activate = apply;
   if (!automatic && activate && (!apply || !digestPattern.test(review)))
     throw new Error('Activation requires --apply --review DIGEST');
-  const { root, config } = await loadOperatorConfig(configPath, operatorConfig);
+  const { root, config, baseStorage } = await loadOperatorConfig(configPath, operatorConfig);
   if (!config.site.basePath) throw new Error('Incoming requires site.basePath');
-  const baseStorage = JSON.parse(await readFile(configPath, 'utf8')).operator?.storage;
-  const source = automatic && config.operator?.storage?.type === 'webdav' && baseStorage?.type === 'rsync'
-    ? baseStorage : undefined;
+  const context = { root, config, configPath, operatorConfig, apply, activate, review, automatic, checkpoint };
+  if (importFolder) {
+    if (!automatic) throw new Error('Folder import requires automatic publication');
+    context.job = await folderBatch(importFolder, config);
+    context.job.plans = planOutputs(context.job.local.files, context.job, config);
+  }
+  const run = source => processQueue(context, source);
+  if (automatic && config.operator?.storage?.type === 'webdav' && baseStorage?.type === 'rsync')
+    return withQueueSource(root, config.operator.storage, baseStorage, run);
+  return run();
+}
+
+async function processQueue(context, source) {
+  const { root, config, apply, activate, review, automatic } = context;
   const store = await queueStore(config, root, source);
-  if (!apply) return store.discover(automatic);
+  if (!apply && !context.job) return store.discover(automatic);
   const local = join(root, '.vitrina'),
     work = join(local, 'incoming'),
     lock = join(work, 'lock');
+  if (!apply) {
+    const { job } = context;
+    await incomingPolicy(local);
+    const plans = job.plans;
+    await store.refresh();
+    await preflight(store, plans);
+    return {
+      state: 'dry-run', collection: job.parent, skipped: job.local.skipped,
+      files: plans.map(({ file, path }) => ({ source: file.path, destination: path, bytes: file.bytes })),
+    };
+  }
   await privateDir(local);
   await privateDir(work);
   await mkdir(lock, { mode: 0o700 }).catch(() => {
     throw new Error('Incoming locked; verify prior run before removing stale lock');
   });
   try {
-    const policy = JSON.parse(await optional(join(local, 'incoming.json'), '{}'));
+    const policy = await incomingPolicy(local);
+    if (context.job) {
+      const { job } = context;
+      const dist = join(root, 'dist');
+      const viewer = JSON.parse(await readFile(join(dist, 'config.json'), 'utf8'));
+      if (viewer.site?.basePath !== config.site.basePath || viewer.site?.caseCollection !== config.site.caseCollection)
+        throw new Error('Prepare the matching viewer in dist/ before importing');
+      await store.refresh();
+      const result = await processJob({ ...context, store, work, policy, dist }, job);
+      return { ...result, collection: job.parent, skipped: job.local.skipped };
+    }
     const { jobs, unmanaged, partial, loose } = await store.discover(automatic);
     if (automatic) {
+      await resumeRetirement(work, store, partial, config, policy);
       const job = await looseBatch(work, loose, store);
       if (job) jobs.unshift(job);
     }
@@ -364,18 +526,11 @@ export async function processIncoming({
       try {
         const result = await processJob(
           {
-            root,
+            ...context,
             work,
-            config,
-            configPath,
-            operatorConfig,
             store,
             policy,
-            review,
-            activate,
-            automatic,
             dist: join(root, 'dist'),
-            checkpoint,
           },
           job,
         );

@@ -196,6 +196,46 @@ test('review-bound publication resumes each interrupted boundary once', async (t
   assert.equal(JSON.parse(await readFile(join(batch, 'status.json'))).state, 'published');
 });
 
+test('invalid converter policy stops before processing; overrides receive literal arguments and disposable inputs', async t => {
+  const { root, run, batch, manifest, file } = await fixture(t);
+  const policy = join(root, '.vitrina/incoming.json');
+  await mkdir(join(root, '.vitrina'));
+  const binary = process.execPath;
+  const args = ['{input}', '{output}'];
+  for (const conversions of [
+    { unknown: { binary, args } }, { mov: { binary: 'ffmpeg', args } },
+    { mov: { binary, args: ['{input}'] } }, { mov: { binary, args: ['-i={input}', '{output}'] } },
+    { heic: { binary, args: [...args, 42] } },
+  ]) {
+    await writeFile(policy, JSON.stringify({ conversions }));
+    await assert.rejects(run(), /conversion/);
+  }
+  const input = Buffer.from('0000ftypheic');
+  const path = 'Spring 100%/photo.HEIF';
+  await rm(file);
+  await writeFile(join(batch, 'files', path + '.bin'), input);
+  manifest.files = [{ path, bytes: input.length, sha256: sha(input) }];
+  await writeFile(join(batch, 'ready.json'), JSON.stringify(manifest));
+  const script = join(root, 'test converter.cjs');
+  await writeFile(script, `
+    const fs = require('node:fs');
+    const [input, output, literal] = process.argv.slice(2);
+    fs.writeFileSync(__filename + '.log', JSON.stringify({ input, output, literal }));
+    fs.writeFileSync(input, 'edited');
+    fs.writeFileSync(output, 'not a JPEG');
+  `);
+  const literal = '$HOME; *';
+  const heic = { binary, args: [script, ...args, literal] };
+  await writeFile(policy, JSON.stringify({ conversions: { heic } }));
+  const result = await run({ automatic: true });
+  assert.match(result.results[0].error, /extension mismatch/);
+  const log = JSON.parse(await readFile(script + '.log'));
+  assert.equal(log.literal, literal);
+  assert.match(log.output, /\.jpg$/);
+  assert.deepEqual(await readFile(join(log.input, '..', 'original-0.HEIF')), input);
+  for (const temp of [log.input, log.output]) await assert.rejects(readFile(temp), { code: 'ENOENT' });
+});
+
 test(
   'MOV and HEIC preparation preserves originals and verifies actual output',
   { skip: !process.env.VITRINA_MEDIA_TEST },
@@ -227,6 +267,21 @@ test(
     for (const name of ['tone.wav', 'a.jpg', 'a.mp4'])
       assert.ok(names.includes('/Trip/Spring 100%/' + name + '.md'));
     assert.ok(names.includes('/Trip/index.md'));
+    const tool = name => execFileSync('which', [name], { encoding: 'utf8' }).trim();
+    const conversions = {
+      mov: { binary: tool('ffmpeg'), args: ['-v', 'error', '-i', '{input}', '-c:v', 'libx264',
+        '-pix_fmt', 'yuv420p', '-vf', 'scale=32:32', '{output}'] },
+      heic: process.platform === 'darwin'
+        ? { binary: '/usr/bin/sips', args: ['-s', 'format', 'jpeg', '{input}', '--out', '{output}'] }
+        : { binary: tool('magick'), args: ['{input}', '-quality', '90', '{output}'] },
+    };
+    await writeFile(join(root, '.vitrina/incoming.json'), JSON.stringify({ conversions }));
+    const updated = (await run()).results[0];
+    assert.equal(updated.state, 'awaiting review', updated.error);
+    assert.notEqual(updated.review, job.review);
+    const prepared = JSON.parse(await readFile(updated.receipt)).prepared;
+    assert.notEqual(prepared[1].sha256, receipt.prepared[1].sha256);
+    assert.notEqual(prepared[2].output, receipt.prepared[2].output);
     await buildInstallation({ configPath: join(root, 'config.json'), out: join(root, 'dist') });
     const published = (await run({ automatic: true })).results[0];
     assert.equal(published.state, 'published', published.error);
@@ -239,12 +294,72 @@ test(
   },
 );
 
+test('import-folder previews, publishes and retries one local collection without consuming the queue', async t => {
+  const { root, storage, configPath, git, file } = await fixture(t);
+  const folder = join(root, 'Camera Roll');
+  await mkdir(join(folder, 'Day 1'), { recursive: true });
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  await writeFile(join(folder, 'Day 1/100% á.png'), png);
+  await writeFile(join(folder, '.DS_Store'), 'ignore');
+  const cli = (...args) => JSON.parse(execFileSync(process.execPath, [
+    fileURLToPath(new URL('../bin/vitrina.mjs', import.meta.url)), 'import-folder', folder, '--directory', '/Trip', ...args,
+  ], { cwd: root, encoding: 'utf8', stdio: 'pipe' }));
+  assert.equal(cli().collection, '/Trip/Camera Roll/');
+  const preview = cli('--name', 'Holiday', '--dry-run');
+  const path = '/Trip/Holiday/Day 1/100% á.png';
+  assert.equal(preview.files[0].destination, path);
+  assert.deepEqual(preview.skipped, ['.DS_Store']);
+  await assert.rejects(readdir(join(root, '.vitrina')), { code: 'ENOENT' });
+  assert.throws(() => cli('--apply', '--dry-run'), /Usage/);
+  await buildInstallation({ configPath, out: join(root, 'dist') });
+  const result = cli('--name', 'Holiday', '--apply');
+  assert.equal(result.state, 'published');
+  assert.deepEqual(result.paths, [path]);
+  assert.deepEqual(await readFile(join(storage, path)), png);
+  assert.deepEqual(await readFile(join(folder, 'Day 1/100% á.png')), png);
+  assert.deepEqual(await readFile(file), bytes);
+  assert.match(await readFile(join(root, 'library', path + '.md'), 'utf8'), /resource:/);
+  assert.equal(cli('--name', 'Holiday', '--apply').releaseId, result.releaseId);
+  assert.equal(git('rev-list', '--count', 'HEAD'), '2');
+  await writeFile(join(folder, 'Day 1/100% á.png'), Buffer.concat([png, png]));
+  assert.throws(() => cli('--name', 'Holiday', '--apply'), /Destination conflict/);
+  assert.deepEqual(await readFile(join(storage, path)), png);
+});
+
+test('import-folder rejects unsafe paths, symlinks and converted collisions; resumes interrupted transfers', async t => {
+  const { root, configPath, run, git } = await fixture(t);
+  const folder = join(root, 'Album');
+  await mkdir(folder);
+  const importFolder = { folder, directory: '/' };
+  const options = { automatic: true, importFolder };
+  await assert.rejects(run(options), /No media/);
+  await assert.rejects(run({ ...options, importFolder: { ...importFolder, name: '../other' } }), /collection name/);
+  await symlink(configPath, join(folder, 'link.jpg'));
+  await assert.rejects(run(options), /symlink/);
+  await rm(join(folder, 'link.jpg'));
+  await writeFile(join(folder, 'Clip.MOV'), '0000ftypisom');
+  assert.equal((await run({ ...options, apply: false })).files[0].destination, '/Album/Clip.mp4');
+  await writeFile(join(folder, 'clip.mp4'), '0000ftypisom');
+  await assert.rejects(run(options), /Conflicting paths/);
+  await rm(join(folder, 'Clip.MOV'));
+  await rm(join(folder, 'clip.mp4'));
+  await writeFile(join(folder, 'clip.wav'), bytes);
+  await buildInstallation({ configPath, out: join(root, 'dist') });
+  await assert.rejects(run({ ...options, checkpoint: async stage => {
+    if (stage === 'transfer') throw new Error('interrupted');
+  } }), /interrupted/);
+  assert.equal((await run(options)).state, 'published');
+  assert.equal(git('rev-list', '--count', 'HEAD'), '2');
+});
+
 test('process-incoming publishes loose and browser files once and leaves partials alone', async (t) => {
   const { root, storage, configPath, git, file } = await fixture(t);
   await buildInstallation({ configPath, out: join(root, 'dist') });
   await mkdir(join(storage, 'incoming/Folder'), { recursive: true });
   const loose = join(storage, 'incoming/Folder/music.wav');
   await writeFile(loose, bytes);
+  await mkdir(join(storage, 'incoming/Other/Day'), { recursive: true });
+  await writeFile(join(storage, 'incoming/Other/Day/music.wav'), bytes);
   await writeFile(loose + '.uploading', 'partial');
   const cli = (...args) => JSON.parse(execFileSync(process.execPath, [
     fileURLToPath(new URL('../bin/vitrina.mjs', import.meta.url)), 'process-incoming', ...args,
@@ -254,12 +369,94 @@ test('process-incoming publishes loose and browser files once and leaves partial
   assert.deepEqual(cli().results.map(job => job.state), ['published', 'published']);
   for (const input of [loose, file]) await assert.rejects(readFile(input), { code: 'ENOENT' });
   assert.equal(await readFile(loose + '.uploading', 'utf8'), 'partial');
+  assert.deepEqual(await readdir(join(storage, 'incoming')), ['Folder']);
+  assert.deepEqual(await readdir(join(storage, 'Trip/incoming')), []);
   for (const path of ['Folder/music.wav', 'Trip/Spring 100%/tone.wav']) {
     assert.deepEqual(await readFile(join(storage, path)), bytes);
     assert.deepEqual(await readFile(join(storage, path + '.md')), await readFile(join(root, 'library', path + '.md')));
   }
   cli();
   assert.equal(git('rev-list', '--count', 'HEAD'), '3');
+});
+
+test('automatic cleanup resumes after removing readiness without touching unrelated partials', async t => {
+  const { root, configPath, batch, run } = await fixture(t);
+  await buildInstallation({ configPath, out: join(root, 'dist') });
+  const other = randomUUID();
+  await mkdir(join(batch, '..', other));
+  const interrupted = await run({ automatic: true, checkpoint: async stage => {
+    if (stage === 'retire') throw new Error('interrupted');
+  } });
+  assert.equal(interrupted.results[0].error, 'interrupted');
+  assert.deepEqual(await readdir(batch), []);
+  const retry = await run({ automatic: true });
+  assert.deepEqual(retry.results, []);
+  assert.deepEqual(retry.partial, [`/Trip/incoming/${other}/`]);
+  assert.deepEqual(await readdir(join(batch, '..')), [other]);
+});
+
+test('automatic cleanup retires legacy receipts but preserves unexpected batch files', async t => {
+  const { root, configPath, batch, run, git } = await fixture(t);
+  await buildInstallation({ configPath, out: join(root, 'dist') });
+  const extra = join(batch, 'files/Spring 100%/late.bin');
+  const first = await run({ automatic: true, checkpoint: async stage => {
+    if (stage === 'cleanup') await writeFile(extra, 'unprocessed');
+  } });
+  assert.match(first.results[0].error, /Unexpected contents/);
+  assert.equal(await readFile(extra, 'utf8'), 'unprocessed');
+  await rm(extra);
+  const receipt = join(root, '.vitrina/incoming', sha(first.results[0].path), 'receipt.json');
+  const ledger = JSON.parse(await readFile(receipt));
+  await writeFile(receipt, JSON.stringify({ ...ledger, finished: true }));
+  const before = git('rev-parse', 'HEAD');
+  const retry = await run({ automatic: true });
+  assert.equal(retry.results[0].state, 'published', retry.results[0].error);
+  assert.deepEqual(await readdir(join(batch, '..')), []);
+  assert.equal(git('rev-parse', 'HEAD'), before);
+});
+
+test('process-uploads uses the instance key and subaccount root for hybrid discovery', async t => {
+  const { root, configPath } = await fixture(t);
+  await writeFile(configPath, JSON.stringify({ ...base, operator: {
+    storage: { type: 'rsync', remote: 'storagebox:storage', sshPort: 23 },
+  } }));
+  await mkdir(join(root, '.vitrina'));
+  await writeFile(join(root, '.vitrina/operator.json'), JSON.stringify({
+    storage: { type: 'webdav', url: 'https://u123-sub5.your-storagebox.de/' },
+  }));
+  await writeFile(join(root, '.env'), 'VITRINA_STORAGEBOX_USER=u123-sub5\nVITRINA_STORAGEBOX_PASSWORD=test\n');
+  await writeFile(join(root, 'rsync'), `#!/usr/bin/env node
+const fs = require('node:fs');
+const ssh = process.argv[process.argv.indexOf('-e') + 1];
+const file = /^ssh -F "(.+)"$/.exec(ssh)?.[1];
+fs.writeFileSync('connection.json', JSON.stringify({
+  remote: process.argv.at(-1), file, config: file && fs.readFileSync(file, 'utf8')
+}));
+console.log('drwxr-xr-x 0 2026/01/01 00:00:00 incoming');
+console.log('-rw------- 1 2026/01/01 00:00:00 incoming/audio.wav');
+`, { mode: 0o700 });
+  async function scan() {
+    const output = execFileSync(process.execPath, [
+      fileURLToPath(new URL('../bin/vitrina.mjs', import.meta.url)), 'process-uploads', '--dry-run', '--config', configPath,
+    ], { env: { ...process.env, PATH: root + ':' + process.env.PATH }, cwd: root, stdio: 'pipe' });
+    assert.equal(JSON.parse(output).loose[0].path, 'audio.wav');
+    return JSON.parse(await readFile(join(root, 'connection.json')));
+  }
+  await assert.rejects(scan(), /Missing storagebox-subvolume-key/);
+  await assert.rejects(readFile(join(root, 'connection.json')), { code: 'ENOENT' });
+  const key = join(root, 'storagebox-subvolume-key');
+  await writeFile(key, 'synthetic', { mode: 0o600 });
+  const { remote, file, config } = await scan();
+  assert.equal(remote, 'vitrina-subvolume:');
+  assert.ok(config.includes(`IdentityFile "${key}"`));
+  assert.match(config, /HostName u123-sub5\.your-storagebox\.de\s+User u123-sub5\s+Port 23/);
+  assert.match(config, /IdentitiesOnly yes/);
+  assert.match(config, /IdentityAgent none/);
+  await assert.rejects(readFile(file), { code: 'ENOENT' });
+  await rm(join(root, '.vitrina/operator.json'));
+  await rm(join(root, 'connection.json'));
+  await assert.rejects(scan(), /Storage Box SSH requires a subaccount/);
+  await assert.rejects(readFile(join(root, 'connection.json')), { code: 'ENOENT' });
 });
 
 test('real rsync processes loose uploads through a disposable SSH stand-in',
@@ -273,6 +470,7 @@ test('real rsync processes loose uploads through a disposable SSH stand-in',
     } }));
     await buildInstallation({ configPath, out: join(root, 'dist') });
     await writeFile(join(root, 'ssh'), `#!/bin/sh
+if [ "$1" = -G ]; then echo 'hostname fixture'; exit 0; fi
 while [ "$#" -gt 0 ] && [ "$1" != fixture ]; do shift; done
 shift || exit 1
 exec sh -c "$*"

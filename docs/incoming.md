@@ -58,8 +58,9 @@ activated release, reopen `/vitrina/index.html`.
 
 ## Run the worker
 
-Prepare the matching viewer in `dist/` before publication. Install ImageMagick
-with HEIC support for photos, FFmpeg and ffprobe for conversions. Run parsers
+Prepare the matching viewer in `dist/` before publication. The default converters
+need ImageMagick with HEIC support for photos and FFmpeg for videos. Keep
+`ffprobe` on `PATH` even with custom converters. Run parsers
 under a restricted operator account with disk and process quotas. To generate
 transcripts locally, set `fullText.transcripts` to `true` for indexing and put
 the following in ignored `.vitrina/incoming.json` (replace paths and digest):
@@ -73,14 +74,89 @@ model and never downloads one. Missing tools, unsafe payloads or collisions
 require operator attention. Review the conversion, especially color, orientation,
 audio, subtitles and frame rate, before approving a derivative.
 
+### Choose local converters
+
+Add `conversions` alongside any `whisper` settings in the ignored
+`.vitrina/incoming.json` beside your instance's `config.json`. For example,
+on a Mac with Homebrew FFmpeg and VideoToolbox support:
+
+```json
+{
+  "conversions": {
+    "mov": {
+      "binary": "/opt/homebrew/bin/ffmpeg",
+      "args": [
+        "-nostdin", "-v", "error", "-n", "-protocol_whitelist", "file",
+        "-i", "{input}", "-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "-1",
+        "-c:v", "h264_videotoolbox", "-b:v", "8M", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-movflags", "+faststart", "{output}"
+      ]
+    },
+    "heic": {
+      "binary": "/usr/bin/sips",
+      "args": ["-s", "format", "jpeg", "-s", "formatOptions", "90", "{input}", "--out", "{output}"]
+    }
+  }
+}
+```
+
+Set either family independently. `mov` must produce H.264 YUV 4:2:0 MP4
+with optional AAC audio. `heic` handles both HEIC and HEIF and must produce
+JPEG. Omit a family to use its built-in command. A configured command replaces
+all default flags, including metadata handling; check its results before
+enabling automatic publication.
+
+Use an absolute executable or script path. Each string is one literal argument;
+`{input}` and `{output}` must be separate arguments. The worker supplies a copy
+of the original and a unique temporary output path. It runs the tool directly
+without shell expansion, then checks the result with `ffprobe`. A failed
+command or invalid output stops that batch. Changing commands invalidates
+unapproved preparation; restore the approved settings to resume publication.
+`--dry-run` only discovers uploads. Use `vitrina incoming --apply` to prepare
+and inspect a ready browser batch before activation.
+
+## Import a local folder
+
+From a prepared instance, preview a folder as a new collection:
+
+```sh
+vitrina import-folder ~/Pictures/Christmas --directory /family-history --name 2026-12-15_christmas --dry-run
+```
+
+`--directory` is the absolute parent path in the library. Use `/` for the
+library root if instance policy permits it. Omit `--name` to use the local
+folder's name. Nested paths are preserved, so `Day 1/photo.HEIC` becomes
+`/family-history/2026-12-15_christmas/Day 1/photo.jpg` in this example.
+The default preview checks source types, conversion names, destination
+policy and remote conflicts. It does not convert or write files.
+
+To **publish live**, replace `--dry-run` with `--apply`:
+
+```sh
+vitrina import-folder ~/Pictures/Christmas --directory /family-history --name 2026-12-15_christmas --apply
+```
+
+Use the same prepared `dist/`, clean Git index, committed `library/` and
+local converter settings as for automatic publication. Only the selected
+folder is processed. Originals are copied into the local archive, never
+moved or staged in the remote queue. The worker publishes the media,
+commits OKF locally, rebuilds SQLite and activates the release. Push Git
+commits separately. Retry an interrupted import with the same files,
+destination and checkout to resume it.
+
+Hidden entries such as `.DS_Store` are reported as skipped. Empty folders
+are omitted. Unsupported visible files, symlinks, converted-name conflicts
+and existing destination files stop the import. The maximum is 1,000 files,
+8 GiB each and 32 GiB total.
+
 ## Automatic publication
 
 From the instance checkout, with a prepared viewer in `dist/`, a clean Git
 index and committed `library/`, run:
 
 ```sh
-vitrina process-incoming --dry-run
-vitrina process-incoming
+vitrina process-uploads --dry-run
+vitrina process-uploads
 ```
 
 The first command lists ready browser batches, loose files, partial batches
@@ -90,13 +166,19 @@ rebuilds SQLite and activates the release. Push the Git commits separately.
 Run only one publisher at a time. Use this workflow for trusted contributions
 that don't need individual review.
 
-For rsync, configure `operator.storage` in `config.json`, for example
-`{"type":"rsync","remote":"storagebox:my-library","sshPort":23}`. Use an
-SSH alias with noninteractive key access. With a WebDAV storage override in
-`.vitrina/operator.json`, both transports must point at the same library:
-rsync lists the tree and downloads selected files, while WebDAV verifies
-the inputs, inventories the library, publishes and removes queue files.
-Without an override, rsync and SSH handle both directions.
+`process-uploads` and `process-incoming` are aliases. For Storage Box
+rsync, use a dedicated key authorized only for the library subvolume.
+Keep `storagebox-subvolume-key` beside `config.json`, ignored by Git and
+readable only by the owner (`chmod 600`). Configure rsync on port 23 in
+`operator.storage` and a WebDAV override at the subaccount root in
+`.vitrina/operator.json`. Verify the subaccount host key before unattended use.
+
+Discovery and downloads use the subaccount host and user from the WebDAV
+URL and start at the subvolume root. The configured rsync alias and path
+are ignored. A missing key stops processing; there is no fallback to the
+parent account or SSH agent. WebDAV verifies inputs, inventories the library,
+publishes and removes queue files. Generic rsync-only storage is for other
+SSH servers.
 
 Loose uploads retain the hierarchy below each `incoming/` directory:
 `/Trips/incoming/Day 1/film.MOV` becomes `/Trips/Day 1/film.mp4`,
@@ -107,10 +189,16 @@ Loose files form one batch; UUID browser batches require `ready.json`.
 Conflicts stop processing without overwriting existing media.
 
 After release verification, the worker checks the archived original,
-published media and queued bytes before removing each input. Browser
-manifests and status files remain. Local originals and receipts stay in
-`.vitrina/incoming/`. Retry interrupted runs with the same command and
-checkout. Reconcile any reported changes before retrying.
+published media and queued bytes before removing each input. With local
+or SSH/rsync access, it also removes verified browser markers and prunes
+empty upload folders, leaving `incoming/` itself in place. It never removes
+an entire directory tree recursively. WebDAV-only installations retain
+the markers and folders because collection deletion is recursive.
+
+Local originals and receipts stay in `.vitrina/incoming/`. Retry interrupted
+runs with the same command and checkout. This also cleans up previously
+published automatic batches with matching receipts, without republishing.
+Partial batches, unexpected files and manually reviewed uploads are retained.
 
 ## Review before publication
 

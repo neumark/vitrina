@@ -93,9 +93,18 @@ try {
   await expectFiles(aliases[0] + `/vitrina/releases/${first.appId}/index.html`, 1, aliases[0]);
 
   const linkPage = await browser.newPage({ ignoreHTTPSErrors: true });
-  await linkPage.goto(aliases[1] + '/vitrina/index.html#/file?path=%2Fwelcome.wav');
+  await linkPage.addInitScript(() => {
+    navigator.clipboard.writeText = async value => { window.copiedLink = value; };
+  });
+  const route = '#/file?path=%2Fwelcome.wav';
+  await linkPage.goto(aliases[1] + `/vitrina/releases/${first.appId}/index.html` + route);
+  await linkPage.locator('#copy-link').click();
+  await linkPage.getByText('Link copied', { exact: true }).waitFor();
+  const shared = await linkPage.evaluate(() => window.copiedLink);
+  assert.equal(shared, aliases[1] + '/vitrina/index.html' + route);
+  await linkPage.goto(shared);
   await linkPage.locator('audio').waitFor();
-  assert.match(linkPage.url(), /#\/file\?path=%2Fwelcome.wav/);
+  assert.equal(linkPage.url(), aliases[1] + `/vitrina/releases/${second.appId}/index.html` + route);
   await linkPage.close();
 
   const returned = await rollback(configPath, first.appId, { apply: true });

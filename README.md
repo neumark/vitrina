@@ -10,7 +10,7 @@ A static media library for Hetzner Storage Box. Commit OKF Markdown in Git and p
 
 You’ll need Node.js 22+, npm, Git and a [Storage Box subaccount](https://docs.hetzner.com/storage/storage-box/access/access-overview/) with HTTPS directory listings and write access. This example serves the library from `/` and the viewer from `/vitrina/`.
 
-1. **Save `settings.json`** in the parent directory of the new instance. Change the site name as desired. The example pins the [v0.5.0 viewer archive](https://github.com/neumark/vitrina/releases/tag/v0.5.0) by SHA-256.
+1. **Save `settings.json`** in the parent directory of the new instance. Change the site name as desired. The example pins the [v0.6.0 viewer archive](https://github.com/neumark/vitrina/releases/tag/v0.6.0) by SHA-256.
 
    ```json
    {
@@ -22,8 +22,8 @@ You’ll need Node.js 22+, npm, Git and a [Storage Box subaccount](https://docs.
        "inventory": "storage"
      },
      "viewer": {
-       "tag": "v0.5.0",
-       "sha256": "886751fda7fc3176b6cbe31f535c7dbbc043d47d344536f0e6c79bc0fab6a103"
+       "tag": "v0.6.0",
+       "sha256": "0019c52085ac80a4cc7fb91dd4f7f41ac51c84105fadc1913fad19c03b329d9b"
      }
    }
    ```
@@ -31,8 +31,8 @@ You’ll need Node.js 22+, npm, Git and a [Storage Box subaccount](https://docs.
 2. **Create the instance.** Enable [WebDAV](docs/setup.md#storage-box-webdav) on the subaccount. From the directory containing `settings.json`, preview the files, then create the project:
 
    ```sh
-   npx @neumark/vitrina@0.5.0 init --directory ./my-library --settings settings.json
-   npx @neumark/vitrina@0.5.0 init --directory ./my-library --settings settings.json --apply
+   npx @neumark/vitrina@0.6.0 init --directory ./my-library --settings settings.json
+   npx @neumark/vitrina@0.6.0 init --directory ./my-library --settings settings.json --apply
    cd my-library
    mkdir -p .vitrina
    ```
@@ -89,14 +89,14 @@ Open `http://localhost:8000/`. The demo includes a generated one-second audio to
 The upstream package exposes a `vitrina` executable. An instance can install the published, pinned package (or a reviewed Git ref for development), then run its local binary without copying Vitrina's `src/`, `web/` or `schemas/`:
 
 ```sh
-npm install --save-exact @neumark/vitrina@0.5.0
+npm install --save-exact @neumark/vitrina@0.6.0
 npx --no-install vitrina check --config config.json
 npx --no-install vitrina build --config config.json --out dist
 ```
 
 `build` resolves application assets from the installed package and the config/output paths from the instance directory. The CLI also provides read-only `doctor`, `snapshot` and local `bake`. `index` prepares a local catalog release; `deploy` is a dry-run by default, stages immutable app/data with `--apply`, and switches the live entry only with the additional `--activate` flag. Pin an exact published version or reviewed Git commit; an uncommitted local checkout is not an installable release.
 
-Version `0.5.0` adds `vitrina upgrade`, a display case picker and browser-only write controls in the standard immediately.run workbench. See the [1.0 installation and viewer design](specs/installation-and-viewer.md) and [setup runbook](docs/setup.md#headless-installer). The broader converter, transcription and search workflows in the [agent skills spec](specs/agent-skills.md) remain tracked by VIT-32–VIT-39.
+Version `0.6.0` adds [local folder imports, configurable media conversion and subvolume-only Storage Box SSH access](docs/incoming.md). Copied links open the active viewer release. See the [setup runbook](docs/setup.md#upgrade-an-instance) to upgrade an existing instance.
 
 Future npm releases use [GitHub OIDC trusted publishing](docs/publishing.md). The workflow requires matching npm package-side trust settings and an approved GitHub Release; committing it does not publish a version.
 
@@ -119,7 +119,7 @@ npx --no-install vitrina upload --config config.json --proposal .vitrina/proposa
 npx --no-install vitrina upload --config config.json --proposal .vitrina/proposal.json --directory /family-events/reunion --apply
 ```
 
-`operator.storage` in the instance config supplies the transport, e.g. `{"type":"rsync","remote":"storagebox:my-library","sshPort":23}` or a local test/mounted root `{"type":"local","root":"/path/to/storage"}`. Dry-run makes no writes; apply verifies the media and stages sidecar/ancestor OKF edits under the instance's `library/`. It **does not publish the Markdown or refresh a catalog**; those are separate reviewed steps. A conflicting media destination or handwritten concept stops the operation. The local transport requires atomic hard-link support and fails otherwise. Never use a mounted box as a required family viewing path.
+`operator.storage` in the instance config supplies the transport, e.g. `{"type":"rsync","remote":"media-server:my-library","sshPort":22}` or a local test/mounted root `{"type":"local","root":"/path/to/storage"}`. For Storage Box, use a subaccount WebDAV override and [subvolume-only SSH key for incoming uploads](docs/incoming.md). Dry-run makes no writes; apply verifies the media and stages sidecar/ancestor OKF edits under the instance's `library/`. It **does not publish the Markdown or refresh a catalog**; those are separate reviewed steps. A conflicting media destination or handwritten concept stops the operation. The local transport requires atomic hard-link support and fails otherwise. Never use a mounted box as a required family viewing path.
 
 Keep machine-specific mount paths and harness commands in an ignored instance `.vitrina/operator.json` containing only `storage` and/or `agentHarness`; it overrides those keys in tracked `config.json` for `metadata`, `upload`, `index` and `deploy`, but cannot override the reviewed organization policy. Pass `--operator-config PATH` for an explicit JSON override. Never put credentials there: Storage Box HTTP credentials belong only in ignored `.env`. The package build does not read the override and strips all operator settings from browser config.
 
@@ -161,6 +161,8 @@ The React app supports system, light and dark themes with a saved preference. Le
 The home page shows one collection at a time in a lit display case, then a shelf for each of the first few collections. The case shows collections with the most kinds of files first, and only the case loads real photos and video frames; everywhere else a drawn object stands for each kind of file. **Collections** lists every folder that holds files, grouped by top-level folder. Names and introductions come from the first heading and opening paragraph of each folder's committed `index.md`, or the folder name when there is none. “All files” and global search stay flat and include metadata-free items. Search can be narrowed by kind of file and, where transcripts are indexed, to spoken words or to titles and notes. Folder-scoped search is labeled, shareable and offers a “Search all files” escape; no Storage Box folders are created or renamed by browsing.
 
 ## Browser contributions
+
+To [import a local collection](docs/incoming.md#import-a-local-folder), preview `vitrina import-folder ~/Pictures/Reunion --directory /family-events` and add `--apply` to publish it. The source folder stays local.
 
 From a prepared instance, run `vitrina process-incoming --dry-run` to list uploads, then `vitrina process-incoming` to convert, commit OKF, rebuild SQLite, publish and clean up verified inputs. See [the incoming runbook](docs/incoming.md#automatic-publication) for rsync setup, the separate review workflow and recovery. The **Add files** control appears only in unfiltered physical directory views. Pending files are visible there before they are searchable.
 

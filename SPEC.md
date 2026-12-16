@@ -9,6 +9,12 @@ x-vitrina-status: accepted
 
 **Revision 7:** [Committed OKF, SQLite search and incoming uploads](specs/incoming.md). This amendment supersedes the historical revision 6 rules below for new releases.
 
+**Conversion policy (2026-12-16):** Operator hosts differ in installed codecs,
+hardware acceleration and native media tools. Keep the published format stable
+while letting each instance choose how to produce it. Organize new converters
+by [input family and output contract](specs/incoming.md#conversion-policy),
+not by executable, operating system or CLI command.
+
 Revision 6 — 2026-12-12. The 1.0 [installation and viewer design](specs/installation-and-viewer.md) defines the agreed installer, viewer distribution, edition grouping and SQLite catalog. Its [adversarial review](specs/installation-and-viewer-review.md) records verification gates. The 2026-12-09 defaults still apply.
 
 ## Product

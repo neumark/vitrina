@@ -1,6 +1,7 @@
 // Plans local-first uploads; publication is explicit ([VIT-23](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-23.md), [VIT-15](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-15.md)).
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { checkGenericSshHost } from './ssh-host.mjs';
 import { createReadStream } from 'node:fs';
 import { readFile, lstat, mkdir, writeFile, copyFile, link, unlink } from 'node:fs/promises';
 import { basename, dirname, join, resolve, relative, sep } from 'node:path';
@@ -152,6 +153,7 @@ async function transfer(plan) {
     await remote.upload(plan.path, plan.source, await fileHash(plan.source));
   } else {
     const [host, remoteBase] = storage.remote.split(':');
+    checkGenericSshHost(host);
     if (!host || !remoteBase || /[\s'"`$\\]/.test(host) || !remoteBase.startsWith('/') && !/^[\w-]/.test(remoteBase))
       throw new Error('Unsafe rsync remote');
     const remotePath = remoteBase.replace(/\/$/, '') + plan.path;

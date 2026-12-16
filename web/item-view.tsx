@@ -86,8 +86,10 @@ export function ItemView({ index, item, config, onStatus, onUnavailable, seekSec
       {summary && <p className="summary">{summary}</p>}
       <div className="actions"><a className="button" href={url} target="_blank" rel="noopener">Open file</a><a className="button quiet" href={url} download>Download</a>
         <button type="button" id="copy-link" className="quiet" onClick={async () => {
-          try { await navigator.clipboard.writeText(location.href); setCopied(true); }
-          catch { onStatus('Copy this page’s address to share the file.'); }
+          const link = new URL(location.href);
+          if (config.site.basePath) link.pathname = config.site.basePath + 'index.html';
+          try { await navigator.clipboard.writeText(link.href); setCopied(true); }
+          catch { onStatus(`Copy this link to share the file: ${link.href}`); }
         }}>{copied ? 'Link copied' : 'Copy link'}</button></div>
       <section className="description">{notes ? <div dangerouslySetInnerHTML={{ __html: notes }} />
         : !summary && !lines.length && <p className="muted">No description yet.</p>}</section>

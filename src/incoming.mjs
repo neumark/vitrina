@@ -31,15 +31,18 @@ export function validateBatch(data, id) {
     !batchId.test(id) ||
     data?.version !== 1 ||
     data.batchId !== id ||
-    !Array.isArray(data.files) ||
-    !data.files.length ||
-    data.files.length > 1000 ||
     new TextEncoder().encode(JSON.stringify(data)).length > maxManifest
   )
     throw new Error('Invalid or oversized batch');
+  return validateFiles(data.files);
+}
+
+export function validateFiles(files) {
+  if (!Array.isArray(files) || !files.length || files.length > 1000)
+    throw new Error('Invalid or oversized batch');
   const paths = new Map();
   let total = 0;
-  for (const file of data.files) {
+  for (const file of files) {
     if (
       !validPath(file?.path) ||
       !formats.test(file.path) ||
@@ -60,7 +63,7 @@ export function validateBatch(data, id) {
       paths.set(key, i === parts.length ? null : prefix);
     }
   }
-  return data.files;
+  return files;
 }
 
 export function batchStatus(data, id) {

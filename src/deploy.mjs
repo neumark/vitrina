@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { checkConfig, validate } from './core.mjs';
 import { catalogFingerprint } from './suggestions.mjs';
 import { loadOperatorConfig } from './operator.mjs';
+import { checkGenericSshHost } from './ssh-host.mjs';
 import { webdavTransport } from './webdav.mjs';
 import { planOKF, applyOKF } from './okf-publisher.mjs';
 import { readCommittedOKF } from './committed-okf.mjs';
@@ -191,6 +192,7 @@ export function deployTransport(storage, instance) {
     };
   }
   const [host, base, extra] = storage.remote.split(':');
+  checkGenericSshHost(host);
   if (extra || !/^[\w.-]+$/.test(host || '') || !/^[\w/.-]+$/.test(base || '') || base.startsWith('/') || base.split('/').some(part => part === '.' || part === '..')) throw new Error('Unsafe deploy remote');
   const remote = path => `${host}:${quote(base.replace(/\/$/, '') + path)}`;
   const ssh = `ssh -o BatchMode=yes -o ConnectTimeout=8 -p ${storage.sshPort}`;
@@ -224,6 +226,9 @@ export function deployTransport(storage, instance) {
     },
     async removeOwned(path) {
       await run('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-p', String(storage.sshPort), host, 'rm ' + quote(base.replace(/\/$/, '') + path)]);
+    },
+    async removeEmpty(path) {
+      await run('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-p', String(storage.sshPort), host, 'rmdir ' + quote(base.replace(/\/$/, '') + path)]);
     },
   };
 }

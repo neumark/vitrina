@@ -129,6 +129,30 @@ before retiring pending entries. Retry failures without duplicate effects.
 Report a useful status to contributors and detailed diagnostics to operators.
 Keep scheduling, credentials, retention and review policy instance-local.
 
+### Conversion policy
+
+The worker owns **what** a conversion produces. The operator chooses **how**
+to produce it. A Mac can use a hardware encoder or `sips` while another host
+uses FFmpeg or ImageMagick, without changing catalog paths, review semantics
+or browser compatibility.
+
+Register each input family once, with its extensions, destination suffix,
+default invocation and independent output checks. `mov` produces H.264
+YUV 4:2:0 MP4 with optional AAC audio; `heic` covers HEIC and HEIF and
+produces JPEG. An alternative tool for an existing family uses the same
+policy key. A new family must define those same properties and exercise the
+shared preparation and validation path. Do not add tool-specific branches to
+queue processing or let uploads choose executables, flags or destinations.
+
+Both automatic and reviewed processing read optional `conversions` entries
+from the operator's ignored `.vitrina/incoming.json`. Each entry names an
+absolute `binary` and an `args` array with standalone `{input}` and `{output}`
+arguments. Invoke directly without a shell, using local paths and a temporary
+output. Only omitted families use defaults. Reject invalid policy or failed
+conversion; preserve the original and validate the derivative before use.
+Bind preparation and review to the policy so changes cannot silently reuse
+stale derivatives or alter an approved publication.
+
 ### Recovery contract after review
 
 Use one operator host with a non-overlapping lock, protected durable ledger

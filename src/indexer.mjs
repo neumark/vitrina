@@ -1,5 +1,6 @@
 // Builds a complete, local release from physical inventory plus Git-owned OKF ([VIT-24](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-24.md), [VIT-41](../tickets/VIT-41.md)).
 import { spawn } from 'node:child_process';
+import { checkGenericSshHost } from './ssh-host.mjs';
 import { randomUUID } from 'node:crypto';
 import { readFile, readdir, lstat, mkdir, rm } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -38,10 +39,22 @@ export function rsyncRoot(remote) {
   return host + ':' + base.replace(/\/$/, '') + '/';
 }
 
+export function rsyncConnection(storage) {
+  const source = rsyncRoot(storage.remote);
+  checkGenericSshHost(source.split(':')[0]);
+  return {
+    source,
+    ssh: `ssh -o BatchMode=yes -o ConnectTimeout=8 -p ${storage.sshPort}`,
+  };
+}
+
 export async function rsyncList(remote, port, queue = false) {
-  const source = rsyncRoot(remote);
+  return listConnection(rsyncConnection({ remote, sshPort: port }), queue);
+}
+
+export async function listConnection({ source, ssh }, queue = false) {
   const listing = await new Promise((ok, no) => {
-    const child = spawn('rsync', ['-rl', ...(queue ? [] : ['--exclude=incoming/']), '--list-only', '-e', `ssh -o BatchMode=yes -o ConnectTimeout=8 -p ${port}`, '--', source], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000, shell: false });
+    const child = spawn('rsync', ['-rl', ...(queue ? [] : ['--exclude=incoming/']), '--list-only', '-e', ssh, '--', source], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000, shell: false });
     child.stdout.setEncoding('utf8');
     let output = '', stderr = '';
     child.stdout.on('data', chunk => { output += chunk; if (output.length > 10 * 1024 * 1024) child.kill(); });

@@ -2,7 +2,7 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { open, readFile, stat, link, rm } from 'node:fs/promises';
+import { copyFile, lstat, open, readFile, stat, link, rm } from 'node:fs/promises';
 import { extname, isAbsolute } from 'node:path';
 import { promisify } from 'node:util';
 import { digestPattern } from './incoming.mjs';
@@ -13,9 +13,7 @@ export async function fileDigest(file) {
   return hash.digest('hex');
 }
 
-export const convertedName = (path) => path.replace(/\.hei[cf]$/i, '.jpg').replace(/\.mov$/i, '.mp4');
-
-async function detect(file, path) {
+export async function detect(file, path) {
   const handle = await open(file, 'r');
   const header = Buffer.alloc(64);
   try {
@@ -90,68 +88,83 @@ async function probe(path) {
   return JSON.parse(raw).streams;
 }
 
-export async function convert(source, name, target) {
-  await detect(source, name);
-  if (name === convertedName(name)) return source;
-  const temp = target + '.' + randomUUID() + extname(target);
-  try {
-    if (/\.mov$/i.test(name)) {
-      await run('ffmpeg', [
-        ...offline,
-        '-i',
-        source,
-        '-map',
-        '0:v:0',
-        '-map',
-        '0:a:0?',
-        '-map_metadata',
-        '-1',
-        '-c:v',
-        'libx264',
-        '-threads',
-        '2',
-        '-pix_fmt',
-        'yuv420p',
-        '-c:a',
-        'aac',
-        '-profile:a',
-        'aac_low',
-        '-movflags',
-        '+faststart',
-        temp,
-      ]);
-      const streams = await probe(temp);
-      if (
-        !streams.some((s) => s.codec_name === 'h264' && s.pix_fmt === 'yuv420p') ||
-        streams.some((s) => s.codec_type === 'audio' && s.codec_name !== 'aac')
-      )
+const families = {
+  mov: {
+    extensions: ['.mov'],
+    suffix: '.mp4',
+    defaultRun: (input, output) => run('ffmpeg', [
+      ...offline, '-i', input, '-map', '0:v:0', '-map', '0:a:0?', '-map_metadata', '-1',
+      '-c:v', 'libx264', '-threads', '2', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+      '-profile:a', 'aac_low', '-movflags', '+faststart', output,
+    ]),
+    validate(streams) {
+      if (!streams.some(s => s.codec_name === 'h264' && s.pix_fmt === 'yuv420p') ||
+          streams.some(s => s.codec_type === 'audio' && s.codec_name !== 'aac'))
         throw new Error('Invalid MP4 output');
-    } else {
-      await run('magick', [
-        '-limit',
-        'memory',
-        '256MiB',
-        '-limit',
-        'disk',
-        '1GiB',
-        '-limit',
-        'thread',
-        '2',
-        'HEIC:' + source + '[0]',
-        '-auto-orient',
-        '-colorspace',
-        'sRGB',
-        '-strip',
-        temp,
-      ]);
-      if (!(await probe(temp)).some((s) => s.codec_name === 'mjpeg' && s.width > 0 && s.height > 0))
+    },
+  },
+  heic: {
+    extensions: ['.heic', '.heif'],
+    suffix: '.jpg',
+    defaultRun: (input, output) => run('magick', [
+      '-limit', 'memory', '256MiB', '-limit', 'disk', '1GiB', '-limit', 'thread', '2',
+      'HEIC:' + input + '[0]', '-auto-orient', '-colorspace', 'sRGB', '-strip', output,
+    ]),
+    validate(streams) {
+      if (!streams.some(s => s.codec_name === 'mjpeg' && s.width > 0 && s.height > 0))
         throw new Error('Invalid JPEG output');
-    }
+    },
+  },
+};
+
+function familyFor(path) {
+  const ext = extname(path).toLowerCase();
+  return Object.keys(families).find(key => families[key].extensions.includes(ext));
+}
+
+export function convertedName(path) {
+  const key = familyFor(path);
+  return key ? path.slice(0, -extname(path).length) + families[key].suffix : path;
+}
+
+export function validateConversions(conversions = {}) {
+  if (!conversions || typeof conversions !== 'object' || Array.isArray(conversions))
+    throw new Error('Expected conversions object in .vitrina/incoming.json');
+  for (const [key, command] of Object.entries(conversions)) {
+    if (!Object.hasOwn(families, key)) throw new Error(`Unknown conversion family: ${key}`);
+    const { binary, args } = command ?? {};
+    if (typeof binary !== 'string' || !isAbsolute(binary) || binary.includes('\0') ||
+        Object.keys(command).some(k => !['binary', 'args'].includes(k)) ||
+        !Array.isArray(args) || args.some(arg => typeof arg !== 'string' || arg.includes('\0') ||
+          (/\{(?:input|output)\}/.test(arg) && !['{input}', '{output}'].includes(arg))) ||
+        !args.includes('{input}') || !args.includes('{output}'))
+      throw new Error(`Invalid conversions.${key}: expected absolute binary and string args with standalone {input} and {output}`);
+  }
+}
+
+export async function convert(source, name, target, conversions = {}) {
+  await detect(source, name);
+  const key = familyFor(name);
+  if (!key) return source;
+  const family = families[key];
+  const command = conversions[key];
+  const temp = target + '.' + randomUUID() + family.suffix;
+  // A custom tool may edit its input in place. Never hand it the archived original.
+  const input = temp + extname(name);
+  try {
+    if (command) {
+      await copyFile(source, input);
+      const args = command.args.map(arg => arg === '{input}' ? input : arg === '{output}' ? temp : arg);
+      await run(command.binary, args);
+    } else await family.defaultRun(source, temp);
+    const info = await lstat(temp);
+    if (!info.isFile() || info.size > 8 * 2 ** 30) throw new Error('Unsafe or oversized conversion output');
     await detect(temp, target);
-    if ((await stat(temp)).size > 8 * 2 ** 30) throw new Error('Output too large');
+    family.validate(await probe(temp));
     await link(temp, target);
     return target;
   } finally {
+    if (command) await rm(input, { force: true });
     await rm(temp, { force: true });
   }
 }

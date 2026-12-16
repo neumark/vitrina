@@ -19,5 +19,5 @@ export async function loadOperatorConfig(configPath, overridePath) {
   }
   if (!override || typeof override !== 'object' || Array.isArray(override) || Object.keys(override).some(key => !['storage', 'agentHarness'].includes(key)))
     throw new Error('Operator override may contain only storage and agentHarness');
-  return { config: checkConfig({ ...config, operator: { ...config.operator, ...override } }), root };
+  return { config: checkConfig({ ...config, operator: { ...config.operator, ...override } }), root, baseStorage: config.operator?.storage };
 }
