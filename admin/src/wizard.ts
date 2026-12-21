@@ -119,7 +119,7 @@ export function mountWizard(request: Request) {
     query('[data-name]').textContent = state.name ?? '';
     query('[data-credentials]').textContent = state.credentialsConfigured
       ? 'Storage Box read credentials are configured.'
-      : 'Enter Storage Box read credentials locally in the ignored .env file.';
+      : 'Configure the subvolume SSH key in .vitrina/operator.json or check legacy WebDAV credentials.';
     if (state.mode === 'admin') await loadCase();
   }
 

@@ -1,12 +1,49 @@
 # Agent setup runbook
 
-1. Read the spec, [configuration](configuration.md) and [incoming workflow](incoming.md). Use a scoped Storage Box subaccount with HTTPS, WebDAV and Apache directory listings. Keep the viewer under `/vitrina/` so it does not hide the root listing.
-2. Start with `examples/storagebox.config.json` and a Git repository containing `library/index.md`. Configure `.env` and operator storage as below. Use `check` and the read-only `incoming` preflight before migrating.
+1. Read the spec, [configuration](configuration.md) and [incoming workflow](incoming.md). Use a scoped Storage Box subaccount with SSH, HTTPS and Apache directory listings. Enable WebDAV for browser uploads. Keep the viewer under `/vitrina/` so it does not hide the root listing.
+2. Start with `examples/storagebox.config.json` and a Git repository containing `library/index.md`. Configure operator storage as below. Use `check` and the read-only `incoming` preflight before migrating.
 3. Commit reviewed Markdown, build or prepare the matching viewer, index, review the deploy plan and activate explicitly. Verify playback, search, folder navigation and the previous release before enabling uploads.
 
 The CLI does not configure Hetzner accounts. For the manual workflow above, use your existing SFTP/WebDAV tooling; the wizard and CLI can also deploy through a configured transport after explicit approval. Never shell-source `.env` to feed a transport. A wrapper consuming `.env` must use data-only parsing like `src/node-tools.mjs` and avoid logging credentials.
 
 For a Git-owned `library/`, use `vitrina index --committed-okf` to index the committed Markdown rather than the worktree. The receipt and SQLite index identify that commit, its OKF tree and the time of the storage scan. Commit reviewed OKF edits before running it. Activation rejects a release if the committed OKF tree has advanced since indexing; unrelated commits do not block it.
+
+## Storage Box SSH
+
+Use the CLI from this checkout or a release containing `storagebox` support
+(newer than 0.6.0). Enable SSH for a subaccount whose root is the library.
+Register a public key only on this subaccount and verify the host key on
+port 23 in OpenSSH's known hosts. Install `ssh` and `rsync`. Store the
+private key outside Git, with owner-only permissions (`chmod 600`). The
+worker runs unattended without an agent, password or passphrase prompt.
+
+Put this in the ignored `.vitrina/operator.json`, replacing the example
+hostname with the subaccount hostname:
+
+```json
+{
+  "storage": {
+    "type": "storagebox",
+    "host": "u123456-sub1.your-storagebox.de",
+    "sshPort": 23,
+    "identityFile": "storagebox-subvolume-key"
+  }
+}
+```
+
+The CLI resolves the key relative to the instance, or accepts an absolute
+path. It derives the user from the host. A parent account or SSH alias is
+not accepted. The library starts at the subvolume root, regardless of any
+older rsync path in `config.json`. OpenSSH must support the SFTP subsystem;
+the server must support `hardlink@openssh.com` and `posix-rename@openssh.com`.
+
+To migrate, finish any in-progress jobs using their original settings.
+Replace just `storage` in the operator file, preserving other settings.
+Check that Git ignores your key (`git check-ignore storagebox-subvolume-key`).
+Run `vitrina check`, `vitrina doctor`, `vitrina index --dry-run` and
+`vitrina process-incoming --dry-run`. No password or `.env` is needed for
+this transport. Browser sign-in and WebDAV uploads remain independent.
+Legacy HTTP `snapshot` and `bake` are superseded by `index` for this mode.
 
 ## Storage Box WebDAV
 
@@ -48,8 +85,8 @@ The [quickstart](../README.md#quickstart-install-on-hetzner-storage-box) uses th
 
 1. Write a local settings JSON object with `config` (the installation config) and `viewer` (the exact `{ "tag": ..., "sha256": ... }` pin from the reviewed GitHub Release).
 2. `vitrina init --directory my-library --settings settings.json` previews the scaffold. Add `--apply` to create the project. During development, `--package /path/to/packed-vitrina.tgz` explicitly selects a local npm pack; do not use that machine-specific dependency for a portable install.
-3. Configure the read credentials in ignored `.env` and set up the write transport. Review and commit `library/` before `npm run refresh`.
-4. `npm run deploy -- --activate` previews activation. Review its destinations before adding `--apply --review DIGEST`, using the returned `review` digest. Use `vitrina adopt --directory PATH` for read-only inspection of an existing instance.
+3. Configure [Storage Box SSH](#storage-box-ssh) or a legacy transport. Review and commit `library/` before `npm run refresh`.
+4. `npm run deploy -- --activate` previews activation. The scaffold's deploy and rollback scripts use `--require-review`. Add `--apply` to confirm interactively (Enter cancels), or `--apply --review DIGEST` with the preview's `review` value for automation. The CLI rechecks the digest before writing. Use `vitrina adopt --directory PATH` for read-only inspection of an existing instance.
 5. To change the viewer pin or refresh staged public configuration, prepare a new staging directory. Activation preserves the previous app and catalog for rollback.
 
 ## Upgrade an instance

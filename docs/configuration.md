@@ -2,6 +2,13 @@
 
 `config.json` is validated against `schemas/config.schema.json`. Published catalogs always use committed OKF and physical inventory. `site.url` points to the installed app; `libraryUrl` points to the media root and must end with `/`. JSON configuration never contains credentials.
 
+## Operator storage
+
+For Storage Box, use the [key-only SSH transport](setup.md#storage-box-ssh)
+in `.vitrina/operator.json`. The subaccount is the root for both rsync
+and SFTP. No WebDAV operator credentials are needed. Keep this override,
+the key and `.vitrina/` archives out of Git and browser assets.
+
 ## File identity
 
 The canonical key is a full library path, for example `/workshops/intro clip.mp4`. It is not a local filesystem path or URL. Case and literal characters are preserved. Put decoded paths into JSON; links in Apache/OKF use URL encoding. A path `/a.mp4` with `libraryUrl: "https://host/library/"` resolves to `https://host/library/a.mp4`.

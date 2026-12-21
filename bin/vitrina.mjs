@@ -5,7 +5,11 @@ import { loadCatalog } from "../src/catalog.mjs";
 import { buildInstallation } from '../src/build.mjs';
 import { generateMetadata } from '../src/metadata.mjs';
 import { planUpload, applyUpload } from '../src/upload.mjs';
-import { buildIndex } from '../src/indexer.mjs';
+import { buildIndex, physicalInventory } from '../src/indexer.mjs';
+import { loadOperatorConfig } from '../src/operator.mjs';
+import { boxIdentity, withStorageBox } from '../src/storagebox.mjs';
+import { deleteCollection } from '../src/delete-collection.mjs';
+import { reviewedApply } from '../src/cli-review.mjs';
 import { processIncoming } from '../src/process-incoming.mjs';
 import { deploy, rollback } from '../src/deploy.mjs';
 import { prepareViewer } from '../src/viewer-release.mjs';
@@ -18,6 +22,8 @@ const [command, ...args] = process.argv.slice(2),
   options = { tags: [] };
 try {
   if (args.includes('--help') || command === 'help') {
+    console.log("delete-collection --directory /collection [--dry-run | --apply [--review DIGEST]]: preview or archive and remove a collection, commit OKF and publish the updated catalog.");
+    console.log("Deletion and deploy/rollback with --require-review: --apply prompts in a terminal. For automation, pass --apply --review DIGEST from the preview.");
     console.log("import-folder FOLDER --directory /parent [--name COLLECTION] [--dry-run | --apply] [--config config.json] [--operator-config PATH]: preview a local collection; --apply converts, commits, indexes and publishes it live.");
     console.log("process-uploads (alias: process-incoming) [--dry-run] [--config config.json] [--operator-config PATH]: publish ready batches and loose uploads, then remove verified queue payloads.");
     console.log("incoming [--apply [--activate --review DIGEST]]: scan, prepare for review, or publish one approved incoming batch.");
@@ -30,6 +36,10 @@ try {
     process.exit(0);
   }
   for (let i = 0; i < args.length; i++) {
+    if (command === 'delete-collection' && args[i].startsWith('/') && !options.directory) {
+      options.directory = args[i];
+      continue;
+    }
     if (command === 'import-folder') {
       if (!args[i].startsWith('-') && !options.folder) {
         options.folder = args[i];
@@ -68,7 +78,7 @@ try {
         ...(command === 'init' ? ['--settings', '--package'] : []),
         ...(command === 'upgrade' ? ['--to', '--package'] : []),
         ...(['install', 'admin'].includes(command) ? ['--bundle-ref', '--package', '--origin'] : []),
-        ...(['deploy', 'rollback', 'incoming'].includes(command) ? ['--review'] : [])].includes(
+        ...(['deploy', 'rollback', 'incoming', 'delete-collection'].includes(command) ? ['--review'] : [])].includes(
         args[i],
       ) ||
       !args[i + 1]
@@ -76,7 +86,16 @@ try {
       throw new Error("Invalid arguments");
     options[args[i].slice(2)] = args[++i];
   }
-  if (command === 'import-folder') {
+  if (command === 'delete-collection') {
+    if (!options.directory || (options.apply && options['dry-run']) || options.tags.length ||
+        Object.keys(options).some(key => !['config', 'operator-config', 'directory', 'apply', 'review', 'dry-run', 'tags'].includes(key)))
+      throw new Error('Usage: vitrina delete-collection --directory /collection [--apply [--review DIGEST]]');
+    const result = await reviewedApply(command, options, (apply, review) => deleteCollection({
+      configPath: options.config, operatorConfig: options['operator-config'], directory: options.directory,
+      apply, review,
+    }));
+    console.log(JSON.stringify(result, null, 2));
+  } else if (command === 'import-folder') {
     if (!options.folder || !options.directory || (options.apply && options['dry-run']))
       throw new Error('Usage: vitrina import-folder FOLDER --directory /parent [--name COLLECTION] [--dry-run | --apply]');
     const result = await processIncoming({
@@ -174,17 +193,40 @@ try {
   } else if (command === 'deploy') {
     if (options.source || options.env || options['public-url'] || options['base-url'] || options.file || options.proposal || options.directory || options.tags.length || options.analyze || options['no-agent'] || (options.apply && options['dry-run']))
       throw new Error('Unsupported deploy option');
-    console.log(JSON.stringify({ ok: true, ...(await deploy(options.config || 'config.json', options.out || 'dist', {
-      appPath: options['app-path'], apply: Boolean(options.apply), activate: Boolean(options.activate),
-      operatorConfig: options['operator-config'], expectedReview: options.review, requireReview: options['require-review'],
-    })) }));
+    const result = await reviewedApply(command, options, (apply, expectedReview) => deploy(options.config || 'config.json', options.out || 'dist', {
+      appPath: options['app-path'], apply, activate: Boolean(options.activate),
+      operatorConfig: options['operator-config'], expectedReview, requireReview: options['require-review'],
+    }));
+    console.log(JSON.stringify({ ok: true, ...result }));
   } else if (command === 'rollback') {
-    if (!options['app-id'] || options.env || options.source || options.out || options.file || options.proposal || options.directory || options['app-path'] || options.activate || options.tags.length)
+    if (!options['app-id'] || options.env || options.source || options.out || options.file || options.proposal || options.directory || options['app-path'] || options.activate || options.tags.length || (options.apply && options['dry-run']))
       throw new Error('rollback requires --app-id and optional --apply');
-    console.log(JSON.stringify({ ok: true, ...(await rollback(options.config || 'config.json', options['app-id'], {
-      apply: Boolean(options.apply), operatorConfig: options['operator-config'], expectedReview: options.review, requireReview: options['require-review'],
-    })) }));
+    const result = await reviewedApply(command, options, (apply, expectedReview) => rollback(options.config || 'config.json', options['app-id'], {
+      apply, operatorConfig: options['operator-config'], expectedReview, requireReview: options['require-review'],
+    }));
+    console.log(JSON.stringify({ ok: true, ...result }));
   } else {
+    const operator = await loadOperatorConfig(options.config || 'config.json', options['operator-config']);
+    const storage = operator.config.operator?.storage;
+    if (storage?.type === 'storagebox') {
+      if (command === 'check') {
+        await boxIdentity(storage, operator.root);
+        console.log(JSON.stringify({ ok: true, message: 'Valid configuration and private key file. No requests made.' }));
+      } else if (command === 'doctor') {
+        const files = await withStorageBox(storage, operator.root, async remote => {
+          await remote.read((operator.config.site.basePath ?? '/') + 'index.html');
+          return physicalInventory(operator.config, operator.root);
+        });
+        console.log(JSON.stringify({ ok: true, items: files.length, diagnostics: [] }));
+      } else throw new Error('For Storage Box, use index instead of legacy HTTP snapshot or bake');
+    } else await httpCommand();
+  }
+} catch (e) {
+  console.error(JSON.stringify({ ok: false, error: e.message }));
+  process.exitCode = 1;
+}
+
+async function httpCommand() {
     const { config, configURL, fetcher } = await readInstallation(
       options.config || "config.json",
       options.env,
@@ -225,8 +267,4 @@ try {
           })),
         }),
       );
-  }
-} catch (e) {
-  console.error(JSON.stringify({ ok: false, error: e.message }));
-  process.exitCode = 1;
 }

@@ -6,7 +6,7 @@ export function checkGenericSshHost(host) {
   if (!/^\w[\w.-]*$/.test(host)) throw new Error('Unsafe SSH host');
   const isBox = name => /^(?:storagebox|(?:[\w.-]+\.)?your-storagebox\.de)\.?$/i.test(name);
   const refuse = () => {
-    throw new Error('Storage Box SSH requires a subaccount WebDAV override and storagebox-subvolume-key');
+    throw new Error('Storage Box SSH requires a subaccount storagebox operator configuration');
   };
   if (isBox(host)) refuse();
   const config = execFileSync('ssh', ['-G', '-T', host], {

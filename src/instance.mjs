@@ -9,13 +9,16 @@ import { prepareViewer, checkViewerPin } from './viewer-release.mjs';
 import { installSkills } from './install-skills.mjs';
 import { buildIndex } from './indexer.mjs';
 import { readCredentials } from './node-tools.mjs';
+import { loadOperatorConfig } from './operator.mjs';
+import { boxIdentity } from './storagebox.mjs';
 
 const exec = promisify(execFile);
 const envTemplate = '# Data only: never execute or shell-source this file.\nVITRINA_STORAGEBOX_USER=\nVITRINA_STORAGEBOX_PASSWORD=\n';
-const gitignore = 'node_modules/\ndist/\n.env\n.env.*\n!.env.example\n.vitrina/\n';
+const gitignore = 'node_modules/\ndist/\n.env\n.env.*\n!.env.example\n.vitrina/\n/storagebox-subvolume-key\n';
 const instructions = `# Vitrina instance
 
-Keep Storage Box credentials only in the ignored .env; never print or shell-source it.
+Keep the subvolume SSH key and .vitrina/operator.json out of Git.
+Legacy WebDAV credentials belong only in the ignored .env; never print or shell-source it.
 Review and commit library/ Markdown before indexing. Keep media out of Git.
 Use npm run refresh to prepare a release and npm run deploy to review its
 destinations. Activate only after explicit approval.
@@ -38,10 +41,13 @@ export async function inspectInstance(directory) {
   if (await realpath(top.stdout.trim()) !== await realpath(root)) throw new Error('Select the root of the instance Git repository');
   const info = await lstat(path);
   if (!info.isFile() || info.isSymbolicLink() || info.size > 256 * 1024) throw new Error('Unsafe instance config');
-  const config = checkConfig(JSON.parse(await readFile(path, 'utf8')));
-  const credentials = await readCredentials(join(root, '.env'));
+  const { config } = await loadOperatorConfig(path);
+  const storage = config.operator?.storage;
+  const credentialsConfigured = storage?.type === 'storagebox'
+    ? await boxIdentity(storage, root).then(() => true, () => false)
+    : Boolean((await readCredentials(join(root, '.env'))).username);
   const status = await exec('git', ['status', '--porcelain=v1', '-z', '--', 'library'], { cwd: root, timeout: 5000 });
-  return { root, name: config.site.name, appPath: config.site.basePath, credentialsConfigured: Boolean(credentials.username), dirtyOKF: Boolean(status.stdout.length) };
+  return { root, name: config.site.name, appPath: config.site.basePath, credentialsConfigured, dirtyOKF: Boolean(status.stdout.length) };
 }
 
 export async function scaffoldInstance(directory, settings, { apply = false, packageArchive } = {}) {

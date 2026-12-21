@@ -166,19 +166,11 @@ rebuilds SQLite and activates the release. Push the Git commits separately.
 Run only one publisher at a time. Use this workflow for trusted contributions
 that don't need individual review.
 
-`process-uploads` and `process-incoming` are aliases. For Storage Box
-rsync, use a dedicated key authorized only for the library subvolume.
-Keep `storagebox-subvolume-key` beside `config.json`, ignored by Git and
-readable only by the owner (`chmod 600`). Configure rsync on port 23 in
-`operator.storage` and a WebDAV override at the subaccount root in
-`.vitrina/operator.json`. Verify the subaccount host key before unattended use.
-
-Discovery and downloads use the subaccount host and user from the WebDAV
-URL and start at the subvolume root. The configured rsync alias and path
-are ignored. A missing key stops processing; there is no fallback to the
-parent account or SSH agent. WebDAV verifies inputs, inventories the library,
-publishes and removes queue files. Generic rsync-only storage is for other
-SSH servers.
+`process-uploads` and `process-incoming` are aliases. Use [Storage Box
+SSH](setup.md#storage-box-ssh) for inventory, transfer, publication and
+cleanup with one subvolume key. The 0.6 hybrid configuration (rsync in
+`config.json` with an ignored WebDAV override) still uses WebDAV credentials
+for verification and publication until you switch the override to `storagebox`.
 
 Loose uploads retain the hierarchy below each `incoming/` directory:
 `/Trips/incoming/Day 1/film.MOV` becomes `/Trips/Day 1/film.mp4`,
@@ -199,6 +191,42 @@ Local originals and receipts stay in `.vitrina/incoming/`. Retry interrupted
 runs with the same command and checkout. This also cleans up previously
 published automatic batches with matching receipts, without republishing.
 Partial batches, unexpected files and manually reviewed uploads are retained.
+
+## Delete a collection
+
+For `storagebox` or local storage, use the exact library directory, not a
+local filesystem path. Previewing reads and hashes every file in the
+subtree, which can require substantial bandwidth and temporary disk space:
+
+```sh
+vitrina delete-collection --directory "/Trips/Day 1"
+```
+
+With a clean Git index, committed library and prepared `dist/`, stop other
+writers and run the following in a terminal:
+
+```sh
+vitrina delete-collection --directory "/Trips/Day 1" --apply
+```
+
+Review the summary and type `y` or `yes` to confirm. Enter cancels. The
+CLI checks the plan again before deletion. For automation, review the
+preview's listed media, directories, deleted notes and parent index edit,
+then supply the returned `review` value explicitly:
+
+```sh
+vitrina delete-collection --directory "/Trips/Day 1" --apply --review DIGEST
+```
+
+This removes the **entire subtree** and publishes the updated catalog. It
+first archives the reviewed remote files and a receipt under
+`.vitrina/deleted/DIGEST/`. Keep this private and allow enough local disk
+space. Pending uploads, unexpected files, symlinks, protected locations and
+changed inputs stop deletion. Resolve handwritten links or a pinned opening
+collection first. Empty directories are removed bottom-up, never recursively.
+Push the metadata commit separately. If interrupted, inspect the receipt,
+archive and Git state before reconciling; restoring an older viewer does not
+restore removed files. Git history and retained releases are not erased.
 
 ## Review before publication
 

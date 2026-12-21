@@ -6,11 +6,15 @@ A static media library for Hetzner Storage Box. Commit OKF Markdown in Git and p
 
 ## Quickstart: install on Hetzner Storage Box
 
+Use [subvolume SSH](docs/setup.md#storage-box-ssh)
+for password-free operator access, including [deleting a collection](docs/incoming.md#delete-a-collection).
+The following quickstart uses the older WebDAV transport.
+
 **We recommend the headless installer for new instances.** Run `vitrina init` in the terminal to create a local Git repository, then preview and activate the deployment. You can open the browser admin later.
 
 You’ll need Node.js 22+, npm, Git and a [Storage Box subaccount](https://docs.hetzner.com/storage/storage-box/access/access-overview/) with HTTPS directory listings and write access. This example serves the library from `/` and the viewer from `/vitrina/`.
 
-1. **Save `settings.json`** in the parent directory of the new instance. Change the site name as desired. The example pins the [v0.6.0 viewer archive](https://github.com/neumark/vitrina/releases/tag/v0.6.0) by SHA-256.
+1. **Save `settings.json`** in the parent directory of the new instance. Change the site name as desired. The example pins the [v0.7.0 viewer archive](https://github.com/neumark/vitrina/releases/tag/v0.7.0) by SHA-256.
 
    ```json
    {
@@ -22,8 +26,8 @@ You’ll need Node.js 22+, npm, Git and a [Storage Box subaccount](https://docs.
        "inventory": "storage"
      },
      "viewer": {
-       "tag": "v0.6.0",
-       "sha256": "0019c52085ac80a4cc7fb91dd4f7f41ac51c84105fadc1913fad19c03b329d9b"
+       "tag": "v0.7.0",
+       "sha256": "8750f905dfb74d81ddec8b6482b14905bfcedab70f1aa3100a3cd3e26c557ac7"
      }
    }
    ```
@@ -31,8 +35,8 @@ You’ll need Node.js 22+, npm, Git and a [Storage Box subaccount](https://docs.
 2. **Create the instance.** Enable [WebDAV](docs/setup.md#storage-box-webdav) on the subaccount. From the directory containing `settings.json`, preview the files, then create the project:
 
    ```sh
-   npx @neumark/vitrina@0.6.0 init --directory ./my-library --settings settings.json
-   npx @neumark/vitrina@0.6.0 init --directory ./my-library --settings settings.json --apply
+   npx @neumark/vitrina@0.7.0 init --directory ./my-library --settings settings.json
+   npx @neumark/vitrina@0.7.0 init --directory ./my-library --settings settings.json --apply
    cd my-library
    mkdir -p .vitrina
    ```
@@ -43,7 +47,7 @@ You’ll need Node.js 22+, npm, Git and a [Storage Box subaccount](https://docs.
    {"storage":{"type":"webdav","url":"https://YOUR-SUBACCOUNT.your-storagebox.de/"}}
    ```
 
-   For SSH/rsync, use `{"storage":{"type":"rsync","remote":"YOUR-SSH-ALIAS:my-library","sshPort":23}}` instead. Set the alias and directory to the same library served over HTTPS.
+   For other SSH servers, use `{"storage":{"type":"rsync","remote":"YOUR-SSH-ALIAS:my-library","sshPort":22}}` instead. Set the alias and directory to the same library served over HTTPS.
 
 4. **Check access and prepare the release.** Replace `YOUR-SUBACCOUNT` below. An empty library is valid. Review the staged files before committing; `refresh` indexes the committed `library/` Markdown, downloads and verifies the viewer, and builds the SQLite catalog.
 
@@ -57,10 +61,10 @@ You’ll need Node.js 22+, npm, Git and a [Storage Box subaccount](https://docs.
    npm run deploy -- --activate
    ```
 
-5. **Activate and verify.** The last command previews the deployment. Check its destinations, then replace `REVIEW_DIGEST` with the returned `review` value:
+5. **Activate and verify.** Check the preview destinations, then confirm in the terminal. For automation, append `--review REVIEW_DIGEST` using the preview's `review` value.
 
    ```sh
-   npm run deploy -- --activate --apply --review REVIEW_DIGEST
+   npm run deploy -- --activate --apply
    ```
 
    Open `https://YOUR-SUBACCOUNT.your-storagebox.de/vitrina/index.html` and sign in at the browser prompt. Check that `/` still lists the library and open a sample file if available.
@@ -89,14 +93,14 @@ Open `http://localhost:8000/`. The demo includes a generated one-second audio to
 The upstream package exposes a `vitrina` executable. An instance can install the published, pinned package (or a reviewed Git ref for development), then run its local binary without copying Vitrina's `src/`, `web/` or `schemas/`:
 
 ```sh
-npm install --save-exact @neumark/vitrina@0.6.0
+npm install --save-exact @neumark/vitrina@0.7.0
 npx --no-install vitrina check --config config.json
 npx --no-install vitrina build --config config.json --out dist
 ```
 
 `build` resolves application assets from the installed package and the config/output paths from the instance directory. The CLI also provides read-only `doctor`, `snapshot` and local `bake`. `index` prepares a local catalog release; `deploy` is a dry-run by default, stages immutable app/data with `--apply`, and switches the live entry only with the additional `--activate` flag. Pin an exact published version or reviewed Git commit; an uncommitted local checkout is not an installable release.
 
-Version `0.6.0` adds [local folder imports, configurable media conversion and subvolume-only Storage Box SSH access](docs/incoming.md). Copied links open the active viewer release. See the [setup runbook](docs/setup.md#upgrade-an-instance) to upgrade an existing instance.
+Version `0.7.0` adds [collection deletion with local backup](docs/incoming.md#delete-a-collection), interactive approval for reviewed operations, and Storage Box operator access over rsync and SFTP. See the [setup runbook](docs/setup.md#upgrade-an-instance) to upgrade an existing instance.
 
 Future npm releases use [GitHub OIDC trusted publishing](docs/publishing.md). The workflow requires matching npm package-side trust settings and an approved GitHub Release; committing it does not publish a version.
 
@@ -142,7 +146,7 @@ After a successful activation, the result records `previousAppId` when the prior
 
 Give your coding agent [the setup runbook](docs/setup.md), [configuration reference](docs/configuration.md), and [organization guide](docs/organization.md). The accepted design is in [SPEC.md](SPEC.md); implementation work is tracked in [Dibber tickets](tickets/).
 
-Copy `examples/storagebox.config.json` to your own `config.json` and replace the example URLs and source IDs. Store the Storage Box credentials in a **gitignored `.env`**, using `.env.example` as the template. The file is parsed as data; never execute it or run `source .env`.
+Copy `examples/storagebox.config.json` to your own `config.json` and replace the example URLs and source IDs. Configure [Storage Box SSH](docs/setup.md#storage-box-ssh) in the ignored operator file. Only legacy HTTP credentials belong in **gitignored `.env`**. Never execute it or run `source .env`.
 
 ```sh
 npm run vitrina -- check --config config.json

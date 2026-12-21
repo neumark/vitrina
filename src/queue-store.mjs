@@ -1,9 +1,8 @@
 // Bounded local, rsync and WebDAV queue access ([VIT-52](../tickets/VIT-52.md)).
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { tmpdir } from 'node:os';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { lstat, readdir, rename, rm, rmdir, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { lstat, readdir, rename, rm, rmdir, mkdir } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
@@ -13,32 +12,12 @@ import { deployTransport } from './deploy.mjs';
 import { batchId, boundedText, children, formats, maxManifest, validPath } from './incoming.mjs';
 import { rsyncConnection, listConnection } from './indexer.mjs';
 import { excluded } from './sources.mjs';
+import { download } from './storagebox.mjs';
 
-// A literal file list keeps contributor filenames out of the remote shell.
-async function* download(connection, paths, limit) {
-  const dir = await mkdtemp(join(tmpdir(), 'vitrina-incoming-'));
-  try {
-    const list = join(dir, 'paths'), dest = join(dir, 'data');
-    await mkdir(dest);
-    await writeFile(list, paths.map(path => key(path).slice(1)).join('\n') + '\n');
-    await promisify(execFile)('rsync', [
-      '-t', '--files-from=' + list, '--max-size=' + limit, '-e',
-      connection.ssh, '--', connection.source, dest + '/',
-    ], { timeout: 1800000 });
-    for (const path of paths) {
-      const file = join(dest, path);
-      if (!(await lstat(file)).isFile()) throw new Error('Missing or unsafe rsync payload');
-    }
-    yield dest;
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-}
-
-export async function queueStore(config, root, source) {
+export async function queueStore(config, root, source, box) {
   const storage = { ...config.operator?.storage };
-  if (!['local', 'webdav', 'rsync'].includes(storage.type)) throw new Error('Missing incoming storage');
-  const rsync = storage.type === 'rsync' ? rsyncConnection(storage) : source;
+  if (!box && !['local', 'webdav', 'rsync'].includes(storage.type)) throw new Error('Missing incoming storage');
+  const rsync = storage.type === 'rsync' ? rsyncConnection(storage) : box?.connection ?? source;
   let directory;
   async function refresh() {
     if (!rsync) return;
@@ -51,7 +30,7 @@ export async function queueStore(config, root, source) {
     }
   }
   if (storage.type === 'local') storage.root = resolve(root, storage.root);
-  const remote = await deployTransport(storage, root);
+  const remote = box ?? await deployTransport(storage, root);
   const fetcher = storage.type === 'webdav' && (await storageFetch(storage, root));
   async function get(url, timeout = 30000) {
     return fetcher(url, { signal: AbortSignal.timeout(timeout), cache: 'no-store' });
@@ -85,7 +64,7 @@ export async function queueStore(config, root, source) {
       .sort();
   }
   async function markerText(path) {
-    if (storage.type === 'rsync') {
+    if (storage.type === 'rsync' || box) {
       for await (const dir of download(rsync, [path], maxManifest))
         return await boundedText(new Response(createReadStream(join(dir, path))));
     }
@@ -101,6 +80,7 @@ export async function queueStore(config, root, source) {
     key(path);
     if (!path.includes('/incoming/') || path.endsWith('/incoming')) throw new Error('Unsafe queue cleanup');
     if (storage.type === 'local') await rmdir(await local(path, true));
+    else if (box) await box.removeEmpty(path);
     else if (rsync?.sshConfig) {
       const quoted = "'." + path.replaceAll("'", "'\\''") + "'";
       await promisify(execFile)('ssh', ['-F', rsync.sshConfig, 'vitrina-subvolume', 'rmdir ' + quoted],
@@ -128,7 +108,7 @@ export async function queueStore(config, root, source) {
     }
   }
   async function* stream(path, limit, headers) {
-    if (storage.type === 'rsync') {
+    if (storage.type === 'rsync' || box) {
       for await (const dir of download(rsync, [path], limit)) yield* createReadStream(join(dir, path));
       return;
     }
@@ -142,6 +122,10 @@ export async function queueStore(config, root, source) {
     yield* response.body;
   }
   async function snapshot(path, file, target, staged) {
+    if (box && file && !target && !staged && file.bytes <= 1024 * 1024) {
+      if (await box.hash(path) !== file.sha256) throw new Error('Payload changed');
+      return file.sha256;
+    }
     const hash = createHash('sha256');
     const headers = {};
     let bytes = 0;
@@ -158,7 +142,8 @@ export async function queueStore(config, root, source) {
       for await (const _ of checked()) {
         /* verify only */
       }
-      return headers.etag;
+      if (!file) return { bytes, sha256: hash.digest('hex') };
+      return box ? file.sha256 : headers.etag;
     }
     await mkdir(dirname(target), { recursive: true, mode: 0o700 });
     const temp = target + '.' + randomUUID();

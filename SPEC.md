@@ -9,6 +9,45 @@ x-vitrina-status: accepted
 
 **Revision 7:** [Committed OKF, SQLite search and incoming uploads](specs/incoming.md). This amendment supersedes the historical revision 6 rules below for new releases.
 
+**Storage Box operator access (2026-12-16):** A CLI host should need one
+credential scoped to its library, not a second password for publishing.
+Use the `storagebox` transport in ignored `.vitrina/operator.json` with a
+subaccount `host`, `sshPort` (normally 23) and `identityFile` (relative to
+the instance or absolute). Derive the SSH user from the subaccount hostname.
+Treat the subvolume root as `/`; never prepend a parent-account path. Use
+only that key, with host verification and no password, SSH agent, parent
+alias or WebDAV fallback. Keep operator settings and private key material
+out of Git, logs, commands shown to users and browser artifacts.
+
+The transport owns connection setup and path handling. Use rsync for
+inventory, incoming files and bulk transfers, and SFTP for file operations,
+activation, rollback and cleanup. All operator workflows, including local
+imports and reviewed publication, share this boundary. Verify staged bytes
+before promotion; immutable destinations must never be replaced. Replace
+mutable pointers atomically, last, with rollback and read-back verification.
+Treat missing files separately from access or connection errors. Only
+remove verified inputs and empty directories, never recursively delete a
+queue. Fail closed if a required operation is unavailable.
+
+Browser access remains independent: HTTPS for viewing and same-origin
+WebDAV for browser uploads. Existing explicit WebDAV operator configurations
+remain supported for migration. Selecting `storagebox` must not require
+`.env`, implicitly change an existing instance or disable browser uploads.
+
+**Collection removal:** `delete-collection` addresses one exact, non-root
+library directory and its descendants. Preview the full media and OKF scope
+without writes. Require `--apply` with either interactive confirmation
+or an explicit `--review DIGEST` bound to storage, Git and the reviewed
+contents. For deletion and review-required deploy and rollback, show the
+plan summary in the terminal, default to cancellation, and revalidate the
+preview digest after confirmation. Never accept piped input as confirmation.
+Reject app assets, links, unknown files, pending
+uploads, drift and out-of-policy locations. Retain a recoverable local copy
+before removing verified files, remove only empty directories, update the
+parent index and commit the metadata change. Rebuild and publish the current
+catalog; do not rewrite historical Git commits, release archives or other
+collections. A site rollback is not a media restore.
+
 **Conversion policy (2026-12-16):** Operator hosts differ in installed codecs,
 hardware acceleration and native media tools. Keep the published format stable
 while letting each instance choose how to produce it. Organize new converters
@@ -151,7 +190,10 @@ Illustrative shape (exact schema names are proposed, not implemented commands):
 }
 ```
 
-Record the installation's Storage Box username and password in a gitignored `.env`, as with BJJ. Proposed variable names: `VITRINA_STORAGEBOX_USER` and `VITRINA_STORAGEBOX_PASSWORD`. Build scripts and CLI tools parse this file as data using a dotenv parser; **the agent must never run it, shell-source it, or use `eval` on it**. Command substitution and executable expansion are prohibited. The agent may invoke documented tools that consume the file without exposing it. Never print credentials, include them in command arguments/URLs/logs, commit them or bundle them into browser config, source snapshots or deployed artifacts. Provide `.env.example` with empty placeholders. Browser access uses native HTTP authentication, not this file.
+Only legacy password-authenticated operator access uses the ignored `.env`
+(`VITRINA_STORAGEBOX_USER` and `VITRINA_STORAGEBOX_PASSWORD`). Parse this
+file as data; never execute, shell-source, evaluate, print or publish it.
+Browser access uses native HTTP authentication, not this file.
 
 Prefer same-origin app and media. Keep the app in `/vitrina/index.html` when Apache discovery requires a listing at `/`; installing an index page there can hide the listing. Verify directory indexing after deployment. A Sheet/JSON/OKF-only installation does not inherently need Apache enumeration. Hosting access is the authorization boundary; metadata filters are not access control.
 

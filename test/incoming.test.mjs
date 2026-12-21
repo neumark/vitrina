@@ -6,8 +6,10 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, readdir } from 'node:
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
+import { existsSync } from 'node:fs';
 import { validateBatch, children, boundedText } from '../src/incoming.mjs';
 import { processIncoming } from '../src/process-incoming.mjs';
+import { deleteCollection } from '../src/delete-collection.mjs';
 import { buildInstallation } from '../src/build.mjs';
 import { physicalInventory } from '../src/indexer.mjs';
 import { checkConfig } from '../src/core.mjs';
@@ -351,6 +353,90 @@ test('import-folder rejects unsafe paths, symlinks and converted collisions; res
   assert.equal((await run(options)).state, 'published');
   assert.equal(git('rev-list', '--count', 'HEAD'), '2');
 });
+
+test('delete-collection binds review to contents and archives only the selected subtree', async t => {
+  const { root, configPath, storage, run, git, file } = await fixture(t);
+  const folder = join(root, 'Album 1');
+  await mkdir(join(folder, 'Day'), { recursive: true });
+  await writeFile(join(folder, 'Day/a.wav'), bytes);
+  await buildInstallation({ configPath, out: join(root, 'dist') });
+  await run({ automatic: true, importFolder: { folder, directory: '/Trip' } });
+  const directory = '/Trip/Album 1';
+  const remove = options => deleteCollection({ configPath, directory, ...options });
+  for (const bad of ['/', '/vitrina', '/Trip/../Album', '/Trip/incoming'])
+    await assert.rejects(remove({ directory: bad }), /collection|Protected/);
+  await assert.rejects(remove({ directory: '/Trip' }), /pending uploads/);
+  await assert.rejects(remove({ apply: true }), /preview/i);
+  const before = git('rev-parse', 'HEAD');
+  const plan = await remove();
+  assert.deepEqual(plan.files.map(file => file.path).sort(), [
+    '/Trip/Album 1/Day/a.wav', '/Trip/Album 1/Day/a.wav.md', '/Trip/Album 1/Day/index.md', '/Trip/Album 1/index.md',
+  ]);
+  assert.deepEqual(plan.updateNotes, ['/Trip/index.md']);
+  const media = join(storage, directory, 'Day/a.wav');
+  await writeFile(media, 'changed');
+  await assert.rejects(remove({ apply: true, review: plan.review }), /changed/);
+  assert.equal(git('rev-parse', 'HEAD'), before);
+  await writeFile(media, bytes);
+  await writeFile(join(storage, directory, 'notes.txt'), 'unmanaged');
+  await assert.rejects(remove(), /Unmanaged/);
+  await rm(join(storage, directory, 'notes.txt'));
+  const result = await remove({ apply: true, review: plan.review });
+  assert.equal(result.activated, true);
+  assert.deepEqual(await readFile(join(result.archive, 'files', directory, 'Day/a.wav')), bytes);
+  assert.deepEqual(await readFile(file), bytes);
+  await assert.rejects(readdir(join(storage, directory)), { code: 'ENOENT' });
+  await assert.rejects(readdir(join(root, 'library', directory)), { code: 'ENOENT' });
+  assert.doesNotMatch(await readFile(join(storage, 'Trip/index.md'), 'utf8'), /Album/);
+  assert.equal(git('status', '--porcelain', '--', 'library'), '');
+  const baseline = JSON.parse(await readFile(join(root, '.vitrina/okf-baseline.json')));
+  assert.ok(!Object.keys(baseline).some(p => p.startsWith(directory + '/')));
+});
+
+const sftpServer = ['/usr/libexec/sftp-server', '/usr/lib/openssh/sftp-server'].find(existsSync);
+test('key-only CLI uses the actual OpenSSH SFTP subsystem for publication and removal',
+  { skip: !sftpServer || !process.env.VITRINA_RSYNC_TEST }, async t => {
+    const { root, storage, configPath, batch } = await fixture(t);
+    await rm(batch, { recursive: true });
+    await mkdir(join(root, '.vitrina'));
+    await writeFile(join(root, '.vitrina/operator.json'), JSON.stringify({ storage: {
+      type: 'storagebox', host: 'u123-sub1.your-storagebox.de', sshPort: 23, identityFile: 'test key',
+    } }));
+    await writeFile(join(root, 'test key'), 'synthetic', { mode: 0o600 });
+    await writeFile(join(root, '.env'), 'VITRINA_STORAGEBOX_USER=invalid-unpaired\n');
+    await buildInstallation({ configPath, out: join(root, 'dist') });
+    await writeFile(join(root, 'ssh'), `#!/bin/sh
+set -eu
+test "$1" = -F
+grep -q 'IdentityAgent none' "$2"
+grep -q 'StrictHostKeyChecking yes' "$2"
+shift 2
+cd "$FIXTURE_STORAGE"
+if [ "$1" = -s ]; then
+  test "$2" = vitrina-subvolume
+  test "$3" = sftp
+  exec "${sftpServer}"
+fi
+test "$1" = vitrina-subvolume
+shift
+exec sh -c "$*"
+`, { mode: 0o700 });
+    const cli = (...args) => JSON.parse(execFileSync(process.execPath, [
+      fileURLToPath(new URL('../bin/vitrina.mjs', import.meta.url)), ...args,
+    ], { cwd: root, env: { ...process.env, PATH: root + ':' + process.env.PATH, FIXTURE_STORAGE: storage }, encoding: 'utf8' }));
+    assert.equal(cli('check').ok, true);
+    assert.equal(cli('doctor').items, 0);
+    const name = "Summer's day 100%.wav";
+    await writeFile(join(storage, 'Trip/incoming', name), bytes);
+    const first = cli('process-incoming').results[0];
+    assert.equal(first.state, 'published');
+    assert.deepEqual(await readFile(join(storage, 'Trip', name)), bytes);
+    const plan = cli('delete-collection', '/Trip');
+    const removed = cli('delete-collection', '/Trip', '--review', plan.review, '--apply');
+    assert.equal(removed.activated, true);
+    assert.deepEqual(await readFile(join(removed.archive, 'files/Trip', name)), bytes);
+    assert.equal(cli('doctor').items, 0);
+  });
 
 test('process-incoming publishes loose and browser files once and leaves partials alone', async (t) => {
   const { root, storage, configPath, git, file } = await fixture(t);

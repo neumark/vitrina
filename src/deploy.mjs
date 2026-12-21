@@ -1,7 +1,7 @@
 // Stages immutable releases and explicitly switches the entry last ([VIT-25](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-25.md), [VIT-28](https://github.com/neumark-family/vitrina-neumark-family/blob/main/tickets/VIT-28.md), [VIT-41](../tickets/VIT-41.md)).
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { readFile, writeFile, rename, lstat, realpath, mkdir, copyFile, link, unlink, mkdtemp, rm } from 'node:fs/promises';
+import { readFile, writeFile, rename, lstat, realpath, mkdir, copyFile, link, unlink, mkdtemp, rm, rmdir } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,7 @@ import { catalogFingerprint } from './suggestions.mjs';
 import { loadOperatorConfig } from './operator.mjs';
 import { checkGenericSshHost } from './ssh-host.mjs';
 import { webdavTransport } from './webdav.mjs';
+import { withStorageBox } from './storagebox.mjs';
 import { planOKF, applyOKF } from './okf-publisher.mjs';
 import { readCommittedOKF } from './committed-okf.mjs';
 import pointerSchema from '../schemas/catalog-pointer.schema.json' with { type: 'json' };
@@ -189,6 +190,7 @@ export function deployTransport(storage, instance) {
         try { await rename(temp, target); } finally { await rm(temp, { force: true }); }
       },
       async removeOwned(path) { await unlink(join(root, path.slice(1))); },
+      async removeEmpty(path) { await rmdir(join(root, path.slice(1))); },
     };
   }
   const [host, base, extra] = storage.remote.split(':');
@@ -239,7 +241,13 @@ export async function deploy(configPath, distPath, options = {}) {
   if (options.apply && options.requireReview && !options.expectedReview)
     throw new Error('Review the deployment plan and supply its --review digest before applying');
   const instance = dirname(resolve(configPath));
-  const plan = await planDeploy(configPath, distPath, options), remote = options.remote || await deployTransport(plan.storage, instance);
+  const plan = await planDeploy(configPath, distPath, options);
+  if (!options.remote && plan.storage.type === 'storagebox')
+    return withStorageBox(plan.storage, instance, remote => publishPlan(instance, plan, options, remote));
+  return publishPlan(instance, plan, options, options.remote || await deployTransport(plan.storage, instance));
+}
+
+async function publishPlan(instance, plan, options, remote) {
   if (options.activate && !plan.hostNeutral) throw new Error('Live activation requires host-neutral site.basePath');
   if (options.activate && options.appPath && options.appPath !== plan.configuredBase) throw new Error('Live activation path differs from site.basePath');
   const changes = [];
@@ -305,10 +313,15 @@ export async function rollback(configPath, appId, options = {}) {
   const { config, root } = await loadOperatorConfig(configPath, options.operatorConfig);
   const base = config.site.basePath;
   if (!base) throw new Error('Rollback requires host-neutral site.basePath');
-  const prefix = base.replace(/\/$/, ''), entryPoint = `${prefix}/index.html`;
   const target = config.operator.storage.type === 'local'
     ? { ...config.operator.storage, root: resolve(root, config.operator.storage.root) } : config.operator.storage;
-  const remote = options.remote || await deployTransport(target, root);
+  if (!options.remote && target.type === 'storagebox')
+    return withStorageBox(target, root, remote => restoreRelease(appId, options, base, target, remote));
+  return restoreRelease(appId, options, base, target, options.remote || await deployTransport(target, root));
+}
+
+async function restoreRelease(appId, options, base, target, remote) {
+  const prefix = base.replace(/\/$/, ''), entryPoint = `${prefix}/index.html`;
   const appBase = `${prefix}/releases/${appId}`;
   const readRequired = async path => {
     const bytes = await remote.read(path);

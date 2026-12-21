@@ -17,7 +17,7 @@ import { storageFetch } from './webdav.mjs';
 import { caseOptions } from './object-index.mjs';
 import { loadCatalog } from './catalog.mjs';
 import { readCommittedOKF } from './committed-okf.mjs';
-import { buildIndex } from './indexer.mjs';
+import { buildIndex, physicalInventory } from './indexer.mjs';
 import pkg from '../package.json' with { type: 'json' };
 
 const expires = 5 * 60_000;
@@ -125,7 +125,10 @@ export async function startAdminServer({
       return { path };
     }
     if (action === 'check-sources') {
-      const storage = !baseURL && (await loadOperatorConfig(configPath)).config.operator?.storage;
+      const operator = await loadOperatorConfig(configPath);
+      if (operator.config.operator?.storage?.type === 'storagebox')
+        return { readAccess: true, files: (await physicalInventory(operator.config, root)).length };
+      const storage = !baseURL && operator.config.operator?.storage;
       const webdav = storage?.type === 'webdav' ? storage : undefined;
       const { config, configURL, fetcher: defaultFetch } = await readInstallation(configPath, undefined,
         webdav ? new URL(webdav.url).origin : baseURL);

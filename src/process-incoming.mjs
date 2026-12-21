@@ -1,8 +1,8 @@
 // One-host cron runner and restartable publication ([VIT-52](../tickets/VIT-52.md), [VIT-54](../tickets/VIT-54.md)).
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, lstat, readFile, writeFile, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { copyFile, mkdir, lstat, readFile, writeFile, rm, stat } from 'node:fs/promises';
+import { withBoxConnection, withStorageBox } from './storagebox.mjs';
 import { basename, dirname, join, resolve, extname } from 'node:path';
 import { readCommittedOKF } from './committed-okf.mjs';
 import { loadOperatorConfig } from './operator.mjs';
@@ -26,7 +26,7 @@ async function optional(file, fallback) {
     throw error;
   }
 }
-async function privateDir(path) {
+export async function privateDir(path) {
   await mkdir(path, { mode: 0o700 }).catch((error) => {
     if (error.code !== 'EEXIST') throw error;
   });
@@ -58,16 +58,20 @@ function git(root, args, options = {}) {
 }
 
 // Build the prospective tree in a private Git index, never the operator's staging area.
-function makeCommit(root, dir, base, notes) {
+export function makeCommit(root, dir, base, notes, message = 'Add incoming media') {
   const temp = join(dir, 'index-' + randomUUID());
   const env = { ...process.env, GIT_INDEX_FILE: temp };
   git(root, ['read-tree', base], { env });
   for (const [path, body] of notes) {
+    if (body === null) {
+      git(root, ['update-index', '--force-remove', '--', 'library' + path], { env });
+      continue;
+    }
     const blob = git(root, ['hash-object', '-w', '--stdin'], { input: body });
     git(root, ['update-index', '--add', '--cacheinfo', '100644', blob, 'library' + path], { env });
   }
   const tree = git(root, ['write-tree'], { env });
-  return git(root, ['commit-tree', tree, '-p', base, '-m', 'Add incoming media']);
+  return git(root, ['commit-tree', tree, '-p', base, '-m', message]);
 }
 
 function payload(job, file) {
@@ -414,43 +418,11 @@ async function processJob(ctx, job) {
   return { state: 'published', releaseId: ledger.release, paths: ledger.prepared.map(item => item.path) };
 }
 
-// The subaccount is already jailed to the library. Don't append the parent
-// account's remote path or offer its SSH identities to the subaccount.
+// Compatibility with the 0.6 hybrid WebDAV and rsync configuration.
 async function withQueueSource(root, storage, base, run) {
-  const identity = join(root, 'storagebox-subvolume-key');
-  const info = await lstat(identity).catch(error => {
-    if (error.code === 'ENOENT') throw new Error('Missing storagebox-subvolume-key beside config.json; refusing parent SSH access');
-    throw error;
-  });
-  if (!info.isFile() || /[\r\n]|\$\{/.test(identity)) throw new Error('Unsafe Storage Box identity file');
   const { hostname, pathname } = new URL(storage.url);
-  const account = /^(u\d+-sub\d+)\.your-storagebox\.de$/.exec(hostname);
-  if (!account || pathname !== '/') throw new Error('Subvolume key requires a Storage Box subaccount root');
-
-  // Keep the account out of argv and let OpenSSH read the private key directly.
-  const dir = await mkdtemp(join(tmpdir(), 'vitrina-ssh-'));
-  try {
-    const file = join(dir, 'config');
-    const path = identity.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%');
-    await writeFile(file, `Host vitrina-subvolume
-  HostName ${hostname}
-  User ${account[1]}
-  Port ${base.sshPort}
-  IdentityFile "${path}"
-  IdentitiesOnly yes
-  IdentityAgent none
-  PreferredAuthentications publickey
-  BatchMode yes
-  ConnectTimeout 8
-`, { mode: 0o600 });
-    return await run({
-      source: 'vitrina-subvolume:',
-      ssh: `ssh -F "${file.replaceAll('"', '""')}"`,
-      sshConfig: file,
-    });
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+  if (pathname !== '/') throw new Error('Subvolume key requires a Storage Box subaccount root');
+  return withBoxConnection({ host: hostname, sshPort: base.sshPort, identityFile: 'storagebox-subvolume-key' }, root, run);
 }
 
 export async function processIncoming({
@@ -475,14 +447,16 @@ export async function processIncoming({
     context.job.plans = planOutputs(context.job.local.files, context.job, config);
   }
   const run = source => processQueue(context, source);
+  if (config.operator?.storage?.type === 'storagebox')
+    return withStorageBox(config.operator.storage, root, box => processQueue(context, undefined, box));
   if (automatic && config.operator?.storage?.type === 'webdav' && baseStorage?.type === 'rsync')
     return withQueueSource(root, config.operator.storage, baseStorage, run);
   return run();
 }
 
-async function processQueue(context, source) {
+async function processQueue(context, source, box) {
   const { root, config, apply, activate, review, automatic } = context;
-  const store = await queueStore(config, root, source);
+  const store = await queueStore(config, root, source, box);
   if (!apply && !context.job) return store.discover(automatic);
   const local = join(root, '.vitrina'),
     work = join(local, 'incoming'),

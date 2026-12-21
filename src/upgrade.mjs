@@ -103,7 +103,7 @@ export async function upgradeInstance({
       if (next.tag !== `v${version}`) throw new Error('The packaged viewer checksum is for a different version');
       await writeFile(join(root, 'viewer-release.json'), json(next));
     }
-    await newCLI(root, ['check', '--config', config]);
+    await newCLI(root, ['check', '--config', config, ...operator]);
     progress(pin ? 'Downloading the viewer' : 'Building the viewer');
     await newCLI(root, [pin ? 'prepare-viewer' : 'build', '--config', config, '--out', staged]);
     progress('Listing stored files and building the index');

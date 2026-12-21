@@ -359,6 +359,17 @@
             {
               "type": "object",
               "properties": {
+                "type": { "const": "storagebox" },
+                "host": { "type": "string", "pattern": "^u[0-9]+-sub[0-9]+\\.your-storagebox\\.de$" },
+                "sshPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+                "identityFile": { "type": "string", "minLength": 1 }
+              },
+              "required": ["type", "host", "sshPort", "identityFile"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
                 "type": {
                   "const": "local"
                 },

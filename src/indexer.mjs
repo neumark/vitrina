@@ -7,6 +7,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { key, urlKey, validate } from './core.mjs';
 import { apache, context, eligible, parseHTML } from './sources.mjs';
 import { storageFetch } from './webdav.mjs';
+import { withBoxConnection } from './storagebox.mjs';
 import { loadCatalog } from './catalog.mjs';
 import { buildFolders } from './browse.mjs';
 import { buildSuggestions, catalogFingerprint } from './suggestions.mjs';
@@ -60,7 +61,9 @@ export async function listConnection({ source, ssh }, queue = false) {
     child.stdout.on('data', chunk => { output += chunk; if (output.length > 10 * 1024 * 1024) child.kill(); });
     child.stderr.on('data', chunk => { stderr += chunk; });
     child.on('error', no);
-    child.on('close', code => code === 0 && output.length <= 10 * 1024 * 1024 ? ok(output) : no(new Error('Physical inventory failed or exceeded its limit: ' + stderr.slice(0, 200))));
+    child.on('close', code => code === 0 && output.length <= 10 * 1024 * 1024 ? ok(output) : no(new Error(
+      source === 'vitrina-subvolume:' ? 'Storage Box inventory failed; check the host key, subvolume key and rsync access'
+        : 'Physical inventory failed or exceeded its limit: ' + stderr.slice(0, 200))));
   });
   return parseRsyncListing(listing, queue);
 }
@@ -69,7 +72,8 @@ export async function physicalInventory(config, instanceRoot) {
   const storage = config.operator?.storage;
   if (!storage) throw new Error('operator.storage is required for physical inventory');
   let paths;
-  if (storage.type === 'rsync') paths = await rsyncList(storage.remote, storage.sshPort);
+  if (storage.type === 'storagebox') paths = await withBoxConnection(storage, instanceRoot, connection => listConnection(connection));
+  else if (storage.type === 'rsync') paths = await rsyncList(storage.remote, storage.sshPort);
   else if (storage.type === 'webdav') {
     const fetcher = await storageFetch(storage, instanceRoot);
     const ctx = context({ ...config, libraryUrl: storage.url }, storage.url, fetcher);

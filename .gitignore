@@ -4,4 +4,5 @@ dist/
 .env.*
 !.env.example
 .vitrina/
+/storagebox-subvolume-key
 .DS_Store
