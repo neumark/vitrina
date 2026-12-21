@@ -163,7 +163,7 @@ try {
     await page.getByText('Read-only connection.', { exact: false }).waitFor();
     assert.equal(await selection.isDisabled(), true);
     await page.getByText('Project and publishing', { exact: true }).click();
-    await page.getByText('Enter Storage Box read credentials locally', { exact: false }).waitFor();
+    await page.getByText('Configure the subvolume SSH key in .vitrina/operator.json', { exact: false }).waitFor();
     console.log('Synthetic host: confirmed wizard install, pinned archive, committed catalog, browser-only save and activation, and read-only admin reopening.');
   }
 } finally {
