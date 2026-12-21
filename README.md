@@ -14,7 +14,7 @@ The following quickstart uses the older WebDAV transport.
 
 You’ll need Node.js 22+, npm, Git and a [Storage Box subaccount](https://docs.hetzner.com/storage/storage-box/access/access-overview/) with HTTPS directory listings and write access. This example serves the library from `/` and the viewer from `/vitrina/`.
 
-1. **Save `settings.json`** in the parent directory of the new instance. Change the site name as desired. The example pins the [v0.7.0 viewer archive](https://github.com/neumark/vitrina/releases/tag/v0.7.0) by SHA-256.
+1. **Save `settings.json`** in the parent directory of the new instance. Change the site name as desired. The example pins the [v0.8.0 viewer archive](https://github.com/neumark/vitrina/releases/tag/v0.8.0) by SHA-256.
 
    ```json
    {
@@ -26,8 +26,8 @@ You’ll need Node.js 22+, npm, Git and a [Storage Box subaccount](https://docs.
        "inventory": "storage"
      },
      "viewer": {
-       "tag": "v0.7.0",
-       "sha256": "8750f905dfb74d81ddec8b6482b14905bfcedab70f1aa3100a3cd3e26c557ac7"
+       "tag": "v0.8.0",
+       "sha256": "403fa33f17080726b9ffd4eefd48081094d7e0437ed726a4d2095e3cd4070511"
      }
    }
    ```
@@ -35,8 +35,8 @@ You’ll need Node.js 22+, npm, Git and a [Storage Box subaccount](https://docs.
 2. **Create the instance.** Enable [WebDAV](docs/setup.md#storage-box-webdav) on the subaccount. From the directory containing `settings.json`, preview the files, then create the project:
 
    ```sh
-   npx @neumark/vitrina@0.7.0 init --directory ./my-library --settings settings.json
-   npx @neumark/vitrina@0.7.0 init --directory ./my-library --settings settings.json --apply
+   npx @neumark/vitrina@0.8.0 init --directory ./my-library --settings settings.json
+   npx @neumark/vitrina@0.8.0 init --directory ./my-library --settings settings.json --apply
    cd my-library
    mkdir -p .vitrina
    ```
@@ -93,14 +93,14 @@ Open `http://localhost:8000/`. The demo includes a generated one-second audio to
 The upstream package exposes a `vitrina` executable. An instance can install the published, pinned package (or a reviewed Git ref for development), then run its local binary without copying Vitrina's `src/`, `web/` or `schemas/`:
 
 ```sh
-npm install --save-exact @neumark/vitrina@0.7.0
+npm install --save-exact @neumark/vitrina@0.8.0
 npx --no-install vitrina check --config config.json
 npx --no-install vitrina build --config config.json --out dist
 ```
 
 `build` resolves application assets from the installed package and the config/output paths from the instance directory. The CLI also provides read-only `doctor`, `snapshot` and local `bake`. `index` prepares a local catalog release; `deploy` is a dry-run by default, stages immutable app/data with `--apply`, and switches the live entry only with the additional `--activate` flag. Pin an exact published version or reviewed Git commit; an uncommitted local checkout is not an installable release.
 
-Version `0.7.0` adds [collection deletion with local backup](docs/incoming.md#delete-a-collection), interactive approval for reviewed operations, and Storage Box operator access over rsync and SFTP. See the [setup runbook](docs/setup.md#upgrade-an-instance) to upgrade an existing instance.
+Version `0.8.0` adds clickable photo and video previews to collection listings, Back and Forward links on individual items, and a notice when a different release is active. See the [setup runbook](docs/setup.md#upgrade-an-instance) to upgrade an existing instance.
 
 Future npm releases use [GitHub OIDC trusted publishing](docs/publishing.md). The workflow requires matching npm package-side trust settings and an approved GitHub Release; committing it does not publish a version.
 

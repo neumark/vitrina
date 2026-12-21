@@ -270,6 +270,9 @@ main > .notice { max-width: calc(1200px - 2 * clamp(16px, 3vw, 40px)); }
 .grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); }
 .cabinet { grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); margin-bottom: 24px; }
 .card, .card-cell { position: relative; min-width: 0; }
+.grid .stand { justify-content: center; }
+.grid .picture img { max-width: min(100%, calc(var(--size) * 1.2)); object-fit: contain; }
+.grid .piece { pointer-events: none; }
 /* The whole object is a target; the link keeps its readable name. */
 .grid .card h2 a::after, .grid .card h3 a::after, .card-cell a::after { content: ""; position: absolute; inset: 0; }
 .card a:focus-visible::after, .card-cell a:focus-visible::after { outline: 3px solid var(--focus); outline-offset: -3px; }
@@ -367,6 +370,17 @@ main > .notice { max-width: calc(1200px - 2 * clamp(16px, 3vw, 40px)); }
 mark { padding: 0 2px; border-radius: 2px; background: var(--yellow); color: var(--ink); }
 
 /* One file */
+.item-sequence {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.item-sequence > * { grid-row: 1; }
+.item-sequence > span { grid-column: 2; font-variant-numeric: tabular-nums; }
+.item-sequence a { padding-block: 12px; justify-self: start; }
+.item-sequence a[rel="next"] { grid-column: 3; justify-self: end; }
 .item { display: grid; gap: 32px 40px; padding-top: 20px; }
 .item > * { min-width: 0; }
 .with-transcript { grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); }

@@ -162,6 +162,17 @@ An inventory refresh failure preserves the previous complete catalog; first-load
 
 Use staged immutable release assets with a final pointer switch, retaining a prior release for rollback. Upload failures must not break the previous catalog. Never delete contributor media during deploy. Baked data and manifests represent their recorded time, not guaranteed current physical existence; handle unavailable playback gracefully.
 
+Release viewers check the same-origin entry point without using the browser cache on load, on return to the tab and on manual refresh. When another release is active (including after rollback), offer a dismissible link to that release preserving the current query and fragment. Never switch automatically or execute fetched markup. A missing, invalid or unreachable entry point must not interrupt the open viewer.
+
+Indexed file and object views offer Back and Forward links and a position
+within the containing collection. Follow the unfiltered direct-child browse
+order across pages, counting an edition group once in its declared folder.
+Stop at each end and omit navigation for a single item.
+Collection listings show clickable photo and video previews on the item
+cards. Load previews only as cards become visible. Keep links usable when
+previews fail or the media type has no visual preview. Individual detail
+views keep the position and sequential links without a thumbnail grid.
+
 ## Installation config and credentials
 
 Every installation has a JSON config with a version and schema reference. Required concepts: site URL, site name, color scheme, library base URL, directory sources/composition and description sources. Also support source loading/snapshot choices, metadata schema, display mappings, filters, exclusions and request limits. Color scheme is a validated theme-token object, not executable CSS. Resolve relative config URLs against the config file. Validate unique source IDs, references and acyclic composition before requests.

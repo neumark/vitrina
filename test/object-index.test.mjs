@@ -42,7 +42,19 @@ test('a 5k-entry SQLite catalog bounds results and preserves a group when its de
     const book = queryObjects(adapter, { kind: 'object', key: 'my-book' });
     assert.equal(book.browseFolder, '/books/');
     assert.equal(book.path, sibling);
+    assert.equal(book.sequence, undefined);
+    const folder = '/collection-0/';
+    const first = queryObjects(adapter, { ...request, folder }).items;
+    const second = queryObjects(adapter, { ...request, folder, page: 2 }).items;
+    const detail = item => queryObjects(adapter, { kind: 'file', key: item.path }).sequence;
+    assert.equal(detail(first[0]).previous, null);
+    const boundary = detail(first[23]);
+    assert.equal(boundary.position, 24);
+    assert.equal(boundary.total, 100);
+    assert.equal(boundary.next.path, second[0].path);
+    assert.equal(detail(second[0]).previous.path, first[23].path);
+    assert.equal(detail(queryObjects(adapter, { ...request, folder, page: 5 }).items.at(-1)).next, null);
     assert.equal(queryObjects(adapter, { kind: 'file', key: sibling }).objectId, 'my-book');
-    t.diagnostic(`5001 entries: ${(await stat(file)).size} bytes, ${Math.round(built - started)}ms build, ${Math.round(performance.now() - built)}ms for 6 read queries`);
+    t.diagnostic(`5001 entries: ${(await stat(file)).size} bytes, ${Math.round(built - started)}ms build, ${Math.round(performance.now() - built)}ms for catalog reads`);
   } finally { db.close(); }
 });

@@ -89,6 +89,21 @@ The [quickstart](../README.md#quickstart-install-on-hetzner-storage-box) uses th
 4. `npm run deploy -- --activate` previews activation. The scaffold's deploy and rollback scripts use `--require-review`. Add `--apply` to confirm interactively (Enter cancels), or `--apply --review DIGEST` with the preview's `review` value for automation. The CLI rechecks the digest before writing. Use `vitrina adopt --directory PATH` for read-only inspection of an existing instance.
 5. To change the viewer pin or refresh staged public configuration, prepare a new staging directory. Activation preserves the previous app and catalog for rollback.
 
+## Opening the current library
+
+Bookmark the viewer’s `index.html` under `site.basePath` (for example,
+`/index.html` or `/vitrina/index.html`). A Storage Box directory URL may
+show a WebDAV listing. In testing, Storage Box ignored `.htaccess` rules
+for `DirectoryIndex`, redirects and cache headers. On a server you control,
+set `Cache-Control: no-cache` on the entry point so browsers revalidate it.
+Keep directory listings accessible if the library uses Apache discovery.
+
+Viewers with release detection check the entry point on load, on return to
+the tab and when you choose **Check for new files**. **Open the current
+version** keeps the page URL parameters and fragment, including the selected
+file. **Stay here** dismisses the notice for that target until reload.
+Previously published viewer code stays unchanged.
+
 ## Upgrade an instance
 
 Commit any `library/`, `package.json`, `package-lock.json` and `viewer-release.json` changes first. From the instance directory, run the new release's own CLI:

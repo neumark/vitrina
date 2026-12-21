@@ -143,14 +143,23 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.folder-card').length === 0);
   assert.equal(await page.locator('.folder-card').count(), 0);
   await page.getByRole('link', { name: 'Clear' }).click();
+  await page.route('**/family-events/reunion/portrait.jpg', route =>
+    route.fulfill({ path: 'dist/favicon-32.png', contentType: 'image/png' }));
   await page.locator('.shelf').getByRole('link', { name: 'reunion' }).click();
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Library' }).waitFor();
   await page.locator('.card').first().waitFor();
   assert.equal(await page.locator('.card').count(), 2);
   await page.getByRole('link', { name: 'Photos (1)' }).click();
   await page.waitForFunction(() => document.querySelectorAll('.card').length === 1);
-  await page.getByRole('link', { name: 'Family portrait' }).click();
-  assert.match(page.url(), /\/file\?path=/);
+  const thumb = page.locator('.grid .picture img');
+  await thumb.scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => document.querySelector('.grid .picture img')?.naturalWidth === 32);
+  const box = await thumb.boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForURL(/\/file\?path=%2Ffamily-events%2Freunion%2Fportrait.jpg$/);
+  await page.locator('.media-image').waitFor();
+  assert.equal(await page.locator('.stand, .thumbnail-grid').count(), 0);
+  await page.getByRole('link', { name: 'Forward', exact: true }).waitFor();
   await page.waitForFunction(() => document.activeElement?.id === 'content');
   await page.locator('#site-name').click();
   await page.locator('.shelf').waitFor();
@@ -294,9 +303,21 @@ try {
   await casePage.close();
   const largePage = await browser.newPage();
   largePage.on('pageerror', error => errors.push(error.message));
+  const previewRequests = new Set();
+  await largePage.route('**/video-*.mp4', route => {
+    previewRequests.add(route.request().url());
+    return route.fulfill({ status: 404 });
+  });
   await largePage.route('**/config.json',route=>route.fulfill({json:{...fulltextConfig,operator:undefined,catalogUrl:'data/fulltext-large.json'}}));
+  const requested = largePage.waitForRequest(request => request.url().endsWith('/video-0.mp4'));
   await largePage.goto(origin);
   await largePage.locator('.card').first().waitFor();
+  const firstVideo = largePage.locator('.grid .card').first();
+  await firstVideo.scrollIntoViewIfNeeded();
+  await requested;
+  await firstVideo.locator('.scenery').waitFor();
+  assert.ok(previewRequests.size < 24, 'offscreen video cards should not fetch media');
+  assert.equal(await firstVideo.getByRole('link').getAttribute('href'), '#/file?path=%2Fvideo-0.mp4');
   await largePage.getByRole('searchbox').fill('memory 4999');
   const searchStart = Date.now();
   await largePage.getByRole('button', { name: 'Search', exact: true }).click();

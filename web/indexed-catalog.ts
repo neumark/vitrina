@@ -1,7 +1,9 @@
 // Browser-side connection to the primary SQLite catalog ([VIT-43](../tickets/VIT-43.md), [VIT-59](../tickets/VIT-59.md)).
 import type { Config, FullTextHit, Item } from '../src/ui-model.ts';
 
-export type IndexedItem = Item & { objectId?: string; browseFolder?: string; editions?: { path: string; label?: string }[]; hit?: FullTextHit; trail?: Trail; folderTitle?: string };
+export type ItemTarget = { path: string; objectId?: string | null };
+type Sequence = { position: number; total: number; previous: ItemTarget | null; next: ItemTarget | null };
+export type IndexedItem = Item & { objectId?: string; browseFolder?: string; editions?: { path: string; label?: string }[]; hit?: FullTextHit; trail?: Trail; folderTitle?: string; sequence?: Sequence };
 export type Kind = 'video' | 'photo' | 'audio' | 'tree' | 'document';
 export type Trail = { path: string; title: string }[];
 export type Folder = { path: string; name: string; count: number; title: string; about: string };

@@ -155,6 +155,27 @@ function transcript(rows, path) {
   return lines.some(line => line.startMs !== null) ? lines : [];
 }
 
+const browseOrder = 'sort COLLATE NOCASE, path';
+
+function collectionSequence(rows, row) {
+  // Only rank identifiers; large item descriptions stay out of the window.
+  const [result] = rows(`WITH sequence AS (
+    SELECT id, lag(id) OVER ordered AS previous, lead(id) OVER ordered AS next,
+      row_number() OVER ordered AS position, count(*) OVER () AS total
+    FROM objects WHERE folder=? WINDOW ordered AS (ORDER BY ${browseOrder})
+  )
+  SELECT s.position, s.total, p.slug AS previousId, p.path AS previousPath,
+    n.slug AS nextId, n.path AS nextPath
+  FROM sequence s LEFT JOIN objects p ON p.id=s.previous
+    LEFT JOIN objects n ON n.id=s.next WHERE s.id=?`, row.folder, row.id);
+  if (result.total === 1) return undefined;
+  return {
+    position: result.position, total: result.total,
+    previous: result.previousPath && { path: result.previousPath, objectId: result.previousId },
+    next: result.nextPath && { path: result.nextPath, objectId: result.nextId },
+  };
+}
+
 export function queryObjects(db, request, config = {}) {
   const rows = (sql, ...bind) => db.exec({ sql, bind, rowMode: 'object', returnValue: 'resultRows' });
   if (request.kind === 'collections') return collectionsPage(rows, request);
@@ -183,7 +204,8 @@ export function queryObjects(db, request, config = {}) {
     const item = objectItem(row);
     const members = rows('SELECT path,label FROM members WHERE object_id=? ORDER BY position', row.id);
     const selected = members.find(member => member.path === request.edition || member.path === request.key);
-    return { ...item, path: selected?.path || item.path, trail: trail(row.folder), ...(item.objectId ? { editions: members } : {}) };
+    return { ...item, path: selected?.path || item.path, trail: trail(row.folder),
+      sequence: collectionSequence(rows, row), ...(item.objectId ? { editions: members } : {}) };
   }
   if (request.kind !== 'page') throw new Error('Unknown catalog query');
   const where = [], values = [];
@@ -229,7 +251,7 @@ export function queryObjects(db, request, config = {}) {
   const folderPages = Math.max(1, Math.ceil(folderCount / 24));
   const folderPage = Math.max(1, Math.min(folderPages, request.folderPage || 1));
   const children = folder ? rows('SELECT path,name,count FROM folders WHERE parent=? ORDER BY name LIMIT 24 OFFSET ?', folder.path, (folderPage - 1) * 24).map(child => describe(child, true)) : [];
-  const items = rows('SELECT o.* FROM objects o' + criteria + ' ORDER BY o.sort COLLATE NOCASE,o.path LIMIT 24 OFFSET ?', ...values, (page - 1) * 24);
+  const items = rows('SELECT o.* FROM objects o' + criteria + ` ORDER BY ${browseOrder} LIMIT 24 OFFSET ?`, ...values, (page - 1) * 24);
   const snippets = new Map();
   if (match && items.length) {
     const hits = rows(`SELECT m.object_id AS id,p.path,p.kind,p.start_ms AS startMs,

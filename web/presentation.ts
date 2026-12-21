@@ -2,7 +2,7 @@
 import { extensionOf, kindOf, kinds } from '../src/kinds.mjs';
 import { text } from '../src/ui-model.ts';
 import type { Config, Item } from '../src/ui-model.ts';
-import type { IndexedItem, Kind } from './indexed-catalog.ts';
+import type { ItemTarget, Kind } from './indexed-catalog.ts';
 import { objectHref } from './indexed-catalog.ts';
 import { itemHref } from '../src/ui-model.ts';
 
@@ -31,7 +31,7 @@ export function kindLabel(item: Item, config: Config): string {
   return year ? `${label}, ${year}` : label;
 }
 
-export const hrefOf = (item: IndexedItem) => item.objectId ? objectHref(item.objectId) : itemHref(item.path);
+export const hrefOf = (item: ItemTarget) => item.objectId ? objectHref(item.objectId) : itemHref(item.path);
 
 /** Metadata keys such as eventDate read as "Event date". */
 export function fieldLabel(field: string): string {

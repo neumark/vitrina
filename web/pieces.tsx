@@ -1,5 +1,5 @@
 // Objects that stand on the shelves: their shape says what kind of file they are ([VIT-60](../tickets/VIT-60.md)).
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { fileURL } from '../src/core.mjs';
 import { extensionOf } from '../src/kinds.mjs';
 import { title } from '../src/ui-model.ts';
@@ -27,7 +27,7 @@ const Tree = () => <svg className="tree" viewBox="0 0 220 140"><rect className="
 
 /**
  * Decorative: whatever links to the file carries its name. Real media loads only with
- * `live`, which the display case uses; lists never download originals as thumbnails.
+ * `live` for the display case or visible collection cards.
  */
 export function Piece({ item, config, live = false }: { item: IndexedItem; config: Config; live?: boolean }) {
   const [failed, setFailed] = useState(false);
@@ -46,7 +46,19 @@ export function Piece({ item, config, live = false }: { item: IndexedItem; confi
 }
 
 export function ItemCard({ item, config, heading: Heading = 'h2' }: { item: IndexedItem; config: Config; heading?: 'h2' | 'h3' }) {
-  return <article className="card"><div className="stand"><Piece item={item} config={config} /></div>
+  const stand = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (!['photo', 'video'].includes(kind(item.path))) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      setVisible(true);
+      observer.disconnect();
+    });
+    observer.observe(stand.current!);
+    return () => observer.disconnect();
+  }, [item.path]);
+  return <article className="card"><div ref={stand} className="stand"><Piece item={item} config={config} live={visible} /></div>
     <div className="card-label"><Heading><a href={hrefOf(item)}>{title(item, config)}</a></Heading><p>{kindLabel(item, config)}</p></div></article>;
 }
 

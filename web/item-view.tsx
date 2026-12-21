@@ -8,7 +8,7 @@ import { ViewerBoundary, viewerFor } from './file-viewers.tsx';
 import { objectHref } from './indexed-catalog.ts';
 import type { IndexedCatalog, IndexedItem, TranscriptLine } from './indexed-catalog.ts';
 import { BreadcrumbNav } from './navigation.tsx';
-import { clock, fieldLabel, kind, kindLabel } from './presentation.ts';
+import { clock, fieldLabel, hrefOf, kind, kindLabel } from './presentation.ts';
 
 /** The transcript has its own panel, so the notes stop where it starts. */
 function withoutTranscript(html: string): string {
@@ -71,9 +71,15 @@ export function ItemView({ index, item, config, onStatus, onUnavailable, seekSec
   const summaryField = config.display?.summary || 'summary', summary = text(item.metadata[summaryField]);
   const details = Object.entries(item.metadata).filter(([field, value]) => ![config.display?.title || 'title', summaryField].includes(field) && text(value));
   const Viewer = viewerFor(item.path);
+  const sequence = item.sequence;
   const onError = () => setMediaError(true);
   return <div className="wrap">
     <BreadcrumbNav path={item.browseFolder || item.path} isFile={!item.browseFolder} trail={item.trail} current={item.browseFolder ? undefined : title(item, config)} />
+    {sequence && <nav className="item-sequence" aria-label="Items in this collection">
+      {sequence.previous && <a rel="prev" href={hrefOf(sequence.previous)}><span aria-hidden="true">←</span> Back</a>}
+      <span className="muted">{sequence.position} of {sequence.total}</span>
+      {sequence.next && <a rel="next" href={hrefOf(sequence.next)}>Forward <span aria-hidden="true">→</span></a>}
+    </nav>}
     <div className={lines.length ? 'item with-transcript' : 'item'}><div className="item-main">
       {Viewer && <div className="media" ref={player}><ViewerBoundary onError={onError}>
         <Viewer url={url} title={title(item, config)} onError={onError} seekSeconds={seekSeconds} />
