@@ -1,0 +1,16 @@
+{
+  "spec": "1.0",
+  "idKey": "x-vitrina.id",
+  "pathFields": ["x-vitrina.editions[].resource"],
+  "rules": { "id-missing": "off" },
+  "bases": [
+    {
+      "path": ".",
+      "exclude": ["README.md", "CLAUDE.md", "AGENTS.md", ".agents/**", ".claude/**", "docs/**", "specs/**", "templates/**", "tickets/**"]
+    },
+    {
+      "path": "examples/demo/library",
+      "rules": { "link-broken": "off" }
+    }
+  ]
+}
